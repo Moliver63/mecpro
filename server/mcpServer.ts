@@ -3571,6 +3571,7 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
       title: "Ativar ou pausar campanha no TikTok Ads",
       description:
         "ATIVA (ENABLE) ou PAUSA (DISABLE) uma campanha do TikTok Ads: anúncios, grupo e campanha de uma vez. " +
+        "Em campanha Smart+ muda a campanha (o grupo mantém o status que tinha, e ativar põe para gastar tudo o que estiver ativo dentro dela). " +
         "ATIVAR começa a gastar o orçamento diário. Só chame com confirmadoPeloUsuario=true depois de o usuário pedir explicitamente para ativar, " +
         "ciente do orçamento. Pausar é sempre seguro.",
       inputSchema: {
@@ -3601,7 +3602,10 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
       try {
         const r = await mudarStatusTikTok(criarClienteTikTok(String(integracao.accessToken)), String(integracao.accountId),
           { campaignId: input.tiktokCampaignId, adGroupId: input.tiktokAdGroupId, adIds: input.tiktokAdIds }, input.status);
-        const texto = `${input.status === "ENABLE" ? "ATIVADA" : "PAUSADA"} no TikTok: campanha ${r.campanha}, grupo ${r.grupo}, ${r.anuncios} anúncio(s).`;
+        const verbo = input.status === "ENABLE" ? "ATIVADA" : "PAUSADA";
+        const texto = r.smartPlus
+          ? `${verbo} no TikTok: campanha Smart+ ${r.campanha} (status conferido). Grupo não foi alterado; ${r.anuncios ? `${r.anuncios} anúncio(s) também mudaram` : "anúncios não foram alterados"}.`
+          : `${verbo} no TikTok: campanha ${r.campanha}, grupo ${r.grupo}, ${r.anuncios} anúncio(s).`;
         return { content: [{ type: "text", text: texto }], structuredContent: { ok: true, ...r, status: input.status } };
       } catch (e: any) {
         return { content: [{ type: "text", text: `Falha ao mudar o status no TikTok: ${e.message}` }], isError: true };

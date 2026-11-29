@@ -3447,3 +3447,7 @@ Detalhe completo, com causa, arquivo e teste de cada item, em
 - Erros da API: `ErroTikTok` (code, mensagem inteira, request_id) no log (`erro original da API`) e no registro de idempotência.
 - MCP: `validate_tiktok_campaign`, `get_tiktok_campaign`, `publish_tiktok_campaign`, `set_tiktok_status`. Chat: `publicar_no_tiktok`, `consultar_tiktok`.
 - Upload de vídeo do chat vai para disco e sobe ao Cloudinary em partes (Render 512 MB).
+
+## TikTok Ads — pausar/ativar campanha Smart+ (2026-11-29)
+- `adgroup/status/update/` recusa Upgraded Smart+ (40002). `mudarStatusTikTok` passa a usar `smart_plus/campaign/status/update/` e relê `campaign/get/` antes de declarar sucesso. Grupo não muda.
+- Pendência: pausa por saldo zero (`financialEngine.ts`), tela TikTokCampaigns e ação em massa usam só `campaign/status/update/`; não testadas em Smart+.

@@ -201,6 +201,61 @@ test("mudarStatusTikTok manda ads, grupo e campanha com o status pedido", async 
   assert.ok(chamadas.every((x) => x.body.operation_status === "ENABLE"));
 });
 
+function falsoSmartPlus(o: { resposta?: any; statusLido?: string; aceitaAnuncios?: boolean } = {}) {
+  const chamadas: Array<{ path: string; body: any }> = [];
+  let aplicado = "";
+  const c: any = {
+    async post(path: string, body: any) {
+      chamadas.push({ path, body });
+      if (path === "smart_plus/campaign/status/update/") { aplicado = body.operation_status; return o.resposta || {}; }
+      if (path === "ad/status/update/" && o.aceitaAnuncios) return {};
+      if (path !== "campaign/status/update/") throw new Error(`TikTok [${path}] 40002: This API does not support Upgraded Smart Plus ads.`);
+      return {};
+    },
+    async get() { return { list: [{ campaign_id: "C", operation_status: o.statusLido || aplicado }] }; },
+  };
+  return { c, chamadas };
+}
+
+test("Smart+: muda a campanha pelo endpoint proprio, com o corpo certo, em pausa e ativacao", async () => {
+  const { mudarStatusTikTok } = await import("../tiktokPublicar");
+  for (const status of ["DISABLE", "ENABLE"] as const) for (const adIds of [[], ["A1"]]) {
+    const { c, chamadas } = falsoSmartPlus();
+    const r = await mudarStatusTikTok(c, "123", { campaignId: "C", adGroupId: "G", adIds }, status);
+    assert.equal(r.smartPlus, true);
+    assert.equal(r.anuncios, 0);
+    assert.equal(chamadas.length, 2);
+    assert.deepEqual(chamadas[1], { path: "smart_plus/campaign/status/update/", body: { advertiser_id: "123", campaign_ids: ["C"], operation_status: status } });
+  }
+});
+
+test("Smart+: falha listada na resposta vira erro, nao sucesso", async () => {
+  const { mudarStatusTikTok } = await import("../tiktokPublicar");
+  const { c } = falsoSmartPlus({ resposta: { error_list: [{ campaign_id: "C", error_message: "nao pode" }] } });
+  await assert.rejects(mudarStatusTikTok(c, "123", { campaignId: "C", adGroupId: "G", adIds: [] }, "DISABLE"), /nao pode/);
+});
+
+test("Smart+: resposta de sucesso sem mudanca real vira erro", async () => {
+  const { mudarStatusTikTok } = await import("../tiktokPublicar");
+  const { c } = falsoSmartPlus({ statusLido: "ENABLE" });
+  await assert.rejects(mudarStatusTikTok(c, "123", { campaignId: "C", adGroupId: "G", adIds: [] }, "DISABLE"), /nao confirmada/);
+});
+
+test("Smart+: anuncios que mudaram antes da recusa aparecem no resultado e no erro", async () => {
+  const { mudarStatusTikTok } = await import("../tiktokPublicar");
+  const ids = { campaignId: "C", adGroupId: "G", adIds: ["A1"] };
+  assert.equal((await mudarStatusTikTok(falsoSmartPlus({ aceitaAnuncios: true }).c, "123", ids, "DISABLE")).anuncios, 1);
+  await assert.rejects(mudarStatusTikTok(falsoSmartPlus({ aceitaAnuncios: true, statusLido: "ENABLE" }).c, "123", ids, "DISABLE"), /1 anuncio\(s\) ja tinham mudado/);
+});
+
+test("outro erro do TikTok continua subindo, sem tentar o endpoint Smart+", async () => {
+  const { mudarStatusTikTok } = await import("../tiktokPublicar");
+  const chamadas: string[] = [];
+  const c: any = { async post(path: string) { chamadas.push(path); throw new Error("TikTok 40001: sem permissao"); }, async get() { return {}; } };
+  await assert.rejects(mudarStatusTikTok(c, "123", { campaignId: "C", adGroupId: "G", adIds: [] }, "DISABLE"), /sem permissao/);
+  assert.deepEqual(chamadas, ["adgroup/status/update/"]);
+});
+
 test("nome duplicado com material que NAO e nosso: nao reaproveita pelo nome original, sobe com nome unico (caso 828)", async () => {
   const { c, chamadas } = falso();
   const getOrig = c.get.bind(c);

@@ -670,12 +670,42 @@ export async function publicarCampanhaTikTok(c: ClienteTikTok, e: EntradaTikTok,
 
 export type StatusTikTok = "ENABLE" | "DISABLE";
 
-/** Ativa ou pausa anuncios, grupo e campanha (idempotente: repetir nao tem efeito extra). */
+/** O TikTok recusa os endpoints comuns de status em campanhas "Upgraded Smart+" (40002). */
+const ehRecusaDeSmartPlus = (e: unknown): boolean => /upgraded smart ?(plus|\+)/i.test(String((e as any)?.message || ""));
+
+/**
+ * Ativa ou pausa anuncios, grupo e campanha (idempotente: repetir nao tem efeito extra).
+ * Em campanha Upgraded Smart+ o grupo nao muda: a campanha muda pelo endpoint proprio e o
+ * resultado e relido no TikTok. Pausar a campanha interrompe a entrega.
+ */
 export async function mudarStatusTikTok(
   c: ClienteTikTok, adv: string, ids: { campaignId: string; adGroupId: string; adIds: string[] }, status: StatusTikTok,
-): Promise<{ anuncios: number; grupo: string; campanha: string }> {
-  if (ids.adIds.length) await c.post("ad/status/update/", { advertiser_id: adv, ad_ids: ids.adIds, operation_status: status });
-  await c.post("adgroup/status/update/", { advertiser_id: adv, adgroup_ids: [ids.adGroupId], operation_status: status });
-  await c.post("campaign/status/update/", { advertiser_id: adv, campaign_ids: [ids.campaignId], operation_status: status });
+): Promise<{ anuncios: number; grupo: string; campanha: string; smartPlus?: boolean }> {
+  let anunciosAlterados = 0;
+  try {
+    if (ids.adIds.length) {
+      await c.post("ad/status/update/", { advertiser_id: adv, ad_ids: ids.adIds, operation_status: status });
+      anunciosAlterados = ids.adIds.length;
+    }
+    await c.post("adgroup/status/update/", { advertiser_id: adv, adgroup_ids: [ids.adGroupId], operation_status: status });
+    await c.post("campaign/status/update/", { advertiser_id: adv, campaign_ids: [ids.campaignId], operation_status: status });
+  } catch (e) {
+    if (!ehRecusaDeSmartPlus(e)) throw e;
+    const sobreAnuncios = anunciosAlterados ? ` Atencao: ${anunciosAlterados} anuncio(s) ja tinham mudado para ${status}.` : "";
+    try {
+      const r: any = await c.post("smart_plus/campaign/status/update/", { advertiser_id: adv, campaign_ids: [ids.campaignId], operation_status: status });
+      // A resposta pode vir com codigo de sucesso e a falha listada por campanha.
+      const falha = r?.error_list?.[0];
+      if (falha) throw new Error(`TikTok [smart_plus/campaign/status/update/] ${falha.campaign_id || ids.campaignId}: ${falha.error_message || "status nao alterado"}`);
+      // So declara sucesso depois de reler o status no TikTok.
+      const lido: any = await c.get("campaign/get/", { advertiser_id: adv, filtering: { campaign_ids: [ids.campaignId] }, page_size: 10 });
+      const atual = (Array.isArray(lido) ? lido : lido?.list)?.find((x: any) => String(x.campaign_id) === ids.campaignId)?.operation_status;
+      if (atual !== status) throw new Error(`Mudanca nao confirmada: a campanha ${ids.campaignId} aparece como ${atual || "desconhecida"} no TikTok, e o pedido foi ${status}.`);
+    } catch (erroSmart: any) {
+      if (!sobreAnuncios) throw erroSmart;
+      throw new Error(`${erroSmart.message}${sobreAnuncios}`);
+    }
+    return { anuncios: anunciosAlterados, grupo: ids.adGroupId, campanha: ids.campaignId, smartPlus: true };
+  }
   return { anuncios: ids.adIds.length, grupo: ids.adGroupId, campanha: ids.campaignId };
 }
