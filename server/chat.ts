@@ -2165,6 +2165,7 @@ chatRouter.post("/upload-video", authChat, (req: any, res, next) => {
       return res.status(413).json({ erro: `Vídeo muito grande — o limite é ${Math.round(limitesDeMidia().videoBytes / 1048576)}MB.` });
     }
     if (err) {
+      log.warn("chat", "upload de video: multipart invalido", { userId: req.chatUserId, codigo: err?.code, motivo: String(err?.message ?? "").slice(0, 120), tamanhoDeclarado: req.headers["content-length"] });
       return res.status(400).json({ erro: "Não foi possível processar o arquivo enviado." });
     }
     next();
@@ -2284,6 +2285,7 @@ chatRouter.post("/upload-photo", authChat, (req: any, res, next) => {
       return res.status(413).json({ erro: `Foto muito grande — o limite é ${Math.round(limitesDeMidia().fotoBytes / 1048576)}MB.` });
     }
     if (err) {
+      log.warn("chat", "upload de foto: multipart invalido", { userId: req.chatUserId, codigo: err?.code, motivo: String(err?.message ?? "").slice(0, 120), tamanhoDeclarado: req.headers["content-length"] });
       return res.status(400).json({ erro: "Não foi possível processar o arquivo enviado." });
     }
     next();

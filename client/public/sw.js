@@ -1,5 +1,5 @@
 // MecProAI Service Worker — PWA
-const CACHE_VERSION = 'mecproai-v5'; // v5: nao intercepta navegacao para /api/ (callback do OAuth)
+const CACHE_VERSION = 'mecproai-v6'; // v6: nao intercepta envios (POST etc.), para nao perder anexos no iPhone
 const STATIC_CACHE  = `${CACHE_VERSION}-static`;
 const API_CACHE     = `${CACHE_VERSION}-api`;
 
@@ -41,6 +41,14 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
+
+  // ENVIOS (POST, PUT, DELETE...) vao direto para a rede, sem service worker.
+  // Achado em producao (01/12): no iPhone, /api/chat/upload-photo respondia 400
+  // em 3-8ms. Reenviar com fetch(request) um corpo com arquivo e falha conhecida
+  // do Safari: o anexo se perde no caminho. Nao ha o que cachear nesses metodos.
+  if (request.method !== 'GET') {
+    return;
+  }
 
   // NAVEGACAO para o servidor nao passa pelo service worker.
   //
