@@ -43,10 +43,10 @@ import { salesRouter } from "./salesRouter";
 import { affiliatesRouter } from "./affiliatesRouter";
 import { buildMecproUrlTags, shouldApplyUrlTags } from "../salesWebhookParsing";
 import { scoreCreative } from "../creativeScoringEngine";
-import { escolherCriativoComMidia, escolherIndiceDoCriativoDoConjunto } from "../carouselAudit";
+import { escolherCriativoComMidia, escolherIndiceDoCriativoDoConjunto, resolverCriativoPublicado } from "../carouselAudit";
 import { getCarouselEditorialIssues } from "../../shared/campaignCopyQuality";
 import { calculateScore, normalizeLearningNiche } from "../campaignIntelligenceEngine";
-import { auditCreative, assertCreativeValid, dedupeSentences, personalizeHeadlineForAdSet, deslopify } from "../adAudit";
+import { auditCreative, assertCreativeValid, dedupeSentences, personalizeHeadlineForAdSet, deslopify, META_LIMITS } from "../adAudit";
 import { buildEnhancedCloudinaryImageUrl, generateAdImage, getImageGenerationDiagnostics, generateVideoFromImage, type CreativeImageFormat, type ImageProvider } from "../imageGeneration";
 import {
   updateCreativeInputSchema,
@@ -318,7 +318,7 @@ function buildAdCopy(campaign: any, opts: {
   preferredCreative?: any;
 } = {}) {
   const {
-    maxMessage     = 2000,
+    maxMessage     = META_LIMITS.primaryText.max,
     maxHeadline    = 255,
     maxDescription = 500,  // feedCopy usado como texto de suporte, não como description do Meta
     placement      = "feed",
@@ -505,7 +505,7 @@ function buildAdCopy(campaign: any, opts: {
   const feedCta = normalizeMetaCta(selectedCreative?.cta, objective, campaign?.segment || campaign?.niche || "", hasPixel);
   const feedAngle = buildAngle(selectedCreative);
 
-  const storiesBase = storiesCreative || selectedCreative || feedCreative;
+  const storiesBase = opts.preferredCreative || storiesCreative || feedCreative;
   const storyTexts = [
     String(storiesBase?.hook || hook || "").trim(),
     String(storiesBase?.headline || feedHeadline || "").trim(),
@@ -569,7 +569,7 @@ function buildAdCopy(campaign: any, opts: {
 
   return {
     feed: {
-      creative:    feedCreative,
+      creative:    opts.preferredCreative || feedCreative,
       message:     feedMessage,
       headline:    feedHeadline,
       copy:        feedCopy,
@@ -581,7 +581,7 @@ function buildAdCopy(campaign: any, opts: {
       ctrEstimate,
     },
     stories: {
-      creative: storiesCreative || reelsCreative || feedCreative,
+      creative: opts.preferredCreative || storiesCreative || feedCreative,
       script: storiesScript,
       hook: storiesHook,
       cta: storiesCta,
@@ -589,7 +589,7 @@ function buildAdCopy(campaign: any, opts: {
       angle: storiesAngle,
     },
     reels: {
-      creative: reelsCreative || storiesCreative || feedCreative,
+      creative: opts.preferredCreative || reelsCreative || storiesCreative || feedCreative,
       hook: String(reelsCreative?.hook || storiesHook || hook).slice(0, 120),
       cta: normalizeMetaCta(reelsCreative?.cta || storiesBase?.cta, objective, campaign?.segment || campaign?.niche || "", hasPixel),
       angle: buildAngle(reelsCreative || storiesBase),
@@ -4481,24 +4481,23 @@ const campaignsRouter = router({
         adSetsCount: Array.isArray(adSets) ? adSets.length : 0,
         creatives: creativeList,
       });
-      const adCopy = buildAdCopy(c, {
+      // Texto, midia e gravacao saem de UM criativo so (ver resolverCriativoPublicado).
+      const { adCopy, creative, indice: indiceEscolhido } = resolverCriativoPublicado({
+        creatives: creativeList,
         placement: placementKey,
-        objective,
-        hasPixel: !!input.pixelId,
-        preferredCreative: indiceDoCriativoDoConjunto != null ? creativeList[indiceDoCriativoDoConjunto] : undefined,
+        pedido: input.creativeIndex ?? indiceDoCriativoDoConjunto,
+        montar: (preferredCreative) => buildAdCopy(c, {
+          placement: placementKey,
+          objective,
+          hasPixel: !!input.pixelId,
+          preferredCreative,
+        }),
       });
-      const creative = indiceDoCriativoDoConjunto != null
-        ? creativeList[indiceDoCriativoDoConjunto]
-        : placementKey === "stories"
-        ? (adCopy as any).stories?.creative || creativeList[0]
-        : placementKey === "reels"
-          ? (adCopy as any).reels?.creative || (adCopy as any).stories?.creative || creativeList[0]
-          : (adCopy as any).feed?.creative || creativeList[0];
 
       // CRÍTICO: garantir que feedImageHash/storyImageHash dos uploads manuais
       // não sejam perdidos quando adCopy.feed.creative sobrescreve o criativo do banco
       // Merge: dados do adCopy + dados de mídia do banco (que têm os hashes upados)
-      const creativeFromBank = creativeList[input.creativeIndex ?? indiceDoCriativoDoConjunto ?? 0] ?? creativeList[0];
+      const creativeFromBank = creativeList[indiceEscolhido];
       const mergedCreative = creative ? {
         ...creative,
         // Preserva hashes de imagem do banco se o adCopy não trouxer
@@ -4540,9 +4539,8 @@ const campaignsRouter = router({
       const selectedGeneratedImageUrl = placementKey === "stories" || placementKey === "reels"
         ? selectedCreative?.storyImageUrl || null
         : selectedCreative?.feedImageUrl || selectedCreative?.squareImageUrl || selectedCreative?.storyImageUrl;
-      const selectedMessage = placementKey === "stories" || placementKey === "reels"
-        ? (((adCopy as any).stories?.script || []).join("\n") || adCopy.message)
-        : adCopy.feed.message;
+      // Stories e reels levam o texto completo: o roteiro de 3 linhas cortava regras e ressalvas.
+      const selectedMessage = adCopy.feed.message;
       const selectedHeadline = placementKey === "stories" || placementKey === "reels"
         ? ((adCopy as any).stories?.hook || adCopy.feed.headline || c.name)
         : adCopy.feed.headline;
@@ -5874,14 +5872,7 @@ const campaignsRouter = router({
       }
 
       if (selectedCreativeRaw) {
-        const inferredCreativeIndex = creativeList.findIndex((item) => item === selectedCreativeRaw);
-        const creativeIndex = typeof input.creativeIndex === "number"
-          ? input.creativeIndex
-          : indiceDoCriativoDoConjunto != null
-            ? indiceDoCriativoDoConjunto
-          : inferredCreativeIndex >= 0
-            ? inferredCreativeIndex
-            : 0;
+        const creativeIndex = indiceEscolhido;
         if (creativeList[creativeIndex]) {
           creativeList[creativeIndex] = syncCreativePublishMediaToV2(selectedCreativeRaw, {
             imageHash: effectiveImageHash,

@@ -147,3 +147,29 @@ export function escolherIndiceDoCriativoDoConjunto(args: {
   const candidato = args.creatives[idx];
   return candidato && criativoTemMidia(candidato) ? idx : null;
 }
+
+/**
+ * Escolhe o criativo que vai ao ar e a posicao dele na lista salva.
+ * pedido (creativeIndex ou conjunto do funil) manda; sem pedido, vale a escolha
+ * por posicionamento, localizada pelo objeto inteiro. indice -1 = nada a gravar.
+ */
+export function resolverCriativoPublicado<T extends { feed: any; stories?: any; reels?: any }>(args: {
+  creatives: any[];
+  placement: "feed" | "stories" | "reels";
+  pedido?: number | null;
+  montar: (preferido?: any) => T;
+}): { adCopy: T; creative: any; indice: number } {
+  const { creatives, placement, pedido, montar } = args;
+  if (typeof pedido === "number") {
+    if (!creatives[pedido]) throw new Error(`Criativo de indice ${pedido} nao existe nesta campanha.`);
+    return { adCopy: montar(creatives[pedido]), creative: creatives[pedido], indice: pedido };
+  }
+  const automatico = montar();
+  const escolhido = placement === "feed"
+    ? automatico.feed.creative
+    : (placement === "reels" ? automatico.reels?.creative : undefined) || automatico.stories?.creative;
+  const alvo = JSON.stringify(escolhido ?? null);
+  const indice = escolhido ? creatives.findIndex((c) => JSON.stringify(c) === alvo) : -1;
+  if (indice < 0) return { adCopy: automatico, creative: escolhido ?? null, indice };
+  return { adCopy: montar(creatives[indice]), creative: creatives[indice], indice };
+}

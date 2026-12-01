@@ -14,7 +14,9 @@ import { log } from "./logger";
 // ── Limites Meta Ads (mai/2026) ───────────────────────────────────────────────
 export const META_LIMITS = {
   headline:    { min: 1,  max: 40  },
-  primaryText: { min: 1,  max: 125 }, // acima de 125 é truncado no feed
+  // 2200 = teto de envio (o feed esconde o resto atras de "ver mais" a partir de ~125).
+  // Cortar em 125 apagava regras e ressalvas do anuncio (campanha 829).
+  primaryText: { min: 1,  max: 2200 },
   description: { min: 0,  max: 30  },
   ctaText:     { min: 1,  max: 25  },
   // Dimensões obrigatórias por formato
@@ -120,7 +122,7 @@ function ensureCTA(text: string, objective: string): string {
   const hasCTA = /saiba|comprar|cadastr|falar|agendar|baixar|assinar|ver mais|whatsapp|clique|acesse|descubra|conheça/i.test(text);
   if (hasCTA) return text;
   const append = ctaMap[objective] || "Saiba mais";
-  return text.slice(0, META_LIMITS.primaryText.max - append.length - 2) + "\n" + append;
+  return truncateSmart(text, META_LIMITS.primaryText.max - append.length - 1) + "\n" + append;
 }
 
 // ── Auditoria de texto ───────────────────────────────────────────────────────
@@ -174,7 +176,7 @@ export function auditAndFixCopy(
   } else if (primaryText.length > META_LIMITS.primaryText.max) {
     const fixed = truncateSmart(primaryText, META_LIMITS.primaryText.max);
     issues.push({ field: "primaryText", severity: "warning", code: "TEXT_TOO_LONG",
-      message: `Texto ${primaryText.length} chars > máx ${META_LIMITS.primaryText.max} (truncado no feed)`,
+      message: `Texto ${primaryText.length} chars > máx ${META_LIMITS.primaryText.max}`,
       original: orig.primaryText, fixed });
     primaryText = fixed;
     auditLog.push(`[AVISO] Texto truncado: ${orig.primaryText.length} → ${fixed.length} chars`);
