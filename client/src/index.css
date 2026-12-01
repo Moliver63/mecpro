@@ -989,6 +989,25 @@ tbody tr:last-child td { border-bottom: none; }
   background: var(--border);
 }
 
+.campaign-chat-ver-todas {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 20px;
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--blue);
+  background: white;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  cursor: pointer;
+}
+
+.campaign-chat-ver-todas:hover {
+  background: var(--off);
+}
+
 .campaign-chat-ultima-campanha strong {
   color: var(--blue);
   font-weight: 700;

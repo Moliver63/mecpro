@@ -151,7 +151,11 @@ export default function Dashboard() {
 
       {viewMode === "chat" && (
         <div style={{ padding: "0 clamp(14px,2vw,20px)", paddingBottom: "env(safe-area-inset-bottom,0)" }}>
-          <ChatHomeView />
+          <ChatHomeView
+            campanhas={campList}
+            onVerTodas={() => { setActiveTab("campaigns"); setViewMode("stats"); }}
+            onCampanhaGerada={() => refetchCamp?.()}
+          />
         </div>
       )}
 

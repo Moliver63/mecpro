@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MessageSquarePlus, History } from "lucide-react";
 import { useCampaignChat } from "@/hooks/useCampaignChat";
 import ChatConversationView from "@/components/shared/ChatConversationView";
@@ -16,9 +16,28 @@ import ChatHistoryPanel from "@/components/shared/ChatHistoryPanel";
  * Michel (13/09): salvar/excluir conversas, mostrar a última campanha
  * gerada, e restaurar a conversa automaticamente pra não repetir passos.
  */
-export default function ChatHomeView() {
+type Props = {
+  /** Campanhas do usuário (chat, formulário, MCP etc.), da mais recente para a mais antiga. */
+  campanhas?: { id: number; projectId: number; name: string }[];
+  onVerTodas?: () => void;
+  onCampanhaGerada?: () => void;
+};
+
+export default function ChatHomeView({ campanhas = [], onVerTodas, onCampanhaGerada }: Props) {
   const chat = useCampaignChat();
   const [historicoAberto, setHistoricoAberto] = useState(false);
+
+  const idGeradoNoChat = chat.ultimaCampanha?.id;
+  useEffect(() => {
+    if (idGeradoNoChat) onCampanhaGerada?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idGeradoNoChat]);
+
+  // A lista do servidor vale para qualquer origem; o chat é só reserva enquanto ela carrega.
+  const recente = campanhas[0];
+  const ultima = recente
+    ? { name: recente.name, url: `/projects/${recente.projectId}/campaign/result/${recente.id}` }
+    : chat.ultimaCampanha;
 
   return (
     <div className="campaign-chat-home">
@@ -55,10 +74,16 @@ export default function ChatHomeView() {
         )}
       </div>
 
-      {chat.ultimaCampanha && (
-        <a href={chat.ultimaCampanha.url || "#"} className="campaign-chat-ultima-campanha">
-          Última campanha gerada: <strong>{chat.ultimaCampanha.name}</strong>
+      {ultima && (
+        <a href={ultima.url || "#"} className="campaign-chat-ultima-campanha">
+          Última campanha gerada: <strong>{ultima.name}</strong>
         </a>
+      )}
+
+      {onVerTodas && campanhas.length > 0 && (
+        <button type="button" onClick={onVerTodas} className="campaign-chat-ver-todas">
+          Ver todas as campanhas ({campanhas.length})
+        </button>
       )}
 
       <div className="campaign-chat-home-conteudo">

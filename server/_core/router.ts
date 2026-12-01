@@ -2802,7 +2802,6 @@ const campaignsRouter = router({
       WHERE p."userId" = $1
         AND c.status != 'archived'
       ORDER BY c."generatedAt" DESC
-      LIMIT 50
     `, [ctx.user.id]);
     return res.rows;
   }),
