@@ -46,7 +46,7 @@ import { scoreCreative } from "../creativeScoringEngine";
 import { escolherCriativoComMidia, escolherIndiceDoCriativoDoConjunto, resolverCriativoPublicado } from "../carouselAudit";
 import { getCarouselEditorialIssues } from "../../shared/campaignCopyQuality";
 import { calculateScore, normalizeLearningNiche } from "../campaignIntelligenceEngine";
-import { auditCreative, assertCreativeValid, dedupeSentences, personalizeHeadlineForAdSet, deslopify, META_LIMITS } from "../adAudit";
+import { auditCreative, assertCreativeValid, dedupeSentences, personalizeHeadlineForAdSet, deslopify, META_LIMITS, textoPareceIncompleto } from "../adAudit";
 import { buildEnhancedCloudinaryImageUrl, generateAdImage, getImageGenerationDiagnostics, generateVideoFromImage, type CreativeImageFormat, type ImageProvider } from "../imageGeneration";
 import {
   updateCreativeInputSchema,
@@ -484,21 +484,12 @@ function buildAdCopy(campaign: any, opts: {
     ? String(copies_[0]?.primaryText || copies_[0]?.headline || "")
     : "";
   const feedCopy = (feedCopyRaw || fallbackCopy).slice(0, maxDescription);
-  // Valida copy — detecta geração truncada (ex: "O MecProp\nSaiba mais")
-  const isTruncatedCopy = (text: string) => {
-    if (!text || text.length < 20) return true;
-    // Termina sem pontuação com menos de 50 chars = provavelmente cortado
-    const lastLine = text.split("\n").filter(Boolean).pop() || "";
-    const seemsIncomplete = lastLine.length < 15 && !/[.!?]$/.test(lastLine);
-    return seemsIncomplete;
-  };
-
   const rawMessage = [hook, feedCopyRaw || fallbackCopy]
     .filter(Boolean)
     .join("\n\n");
 
   // Se copy parece truncada, usa hook + headline como fallback
-  const feedMessage = (rawMessage && !isTruncatedCopy(rawMessage))
+  const feedMessage = (rawMessage && !textoPareceIncompleto(rawMessage))
     ? rawMessage.slice(0, maxMessage)
     : [hook, feedHeadline, fallbackCopy].filter(Boolean).join("\n\n").slice(0, maxMessage)
       || String(campaign.name || "").slice(0, maxMessage);

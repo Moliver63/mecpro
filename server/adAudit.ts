@@ -648,3 +648,16 @@ export function deslopify(text: string, maxLossRatio = 0.6): DeslopResult {
     return { text: original, changed: false, removed: [] };
   }
 }
+
+/**
+ * Geracao cortada (ex: "O MecProp\nSaiba mais"): texto CURTO que termina em linha
+ * curta sem pontuacao. Texto longo terminado em "Saiba mais" e anuncio completo;
+ * trata-lo como cortado descartava regras e ressalvas.
+ */
+export function textoPareceIncompleto(texto: string): boolean {
+  const t = String(texto ?? "").trim();
+  if (t.length < 20) return true;
+  if (t.length >= 50) return false;
+  const ultima = t.split("\n").filter(Boolean).pop() || "";
+  return ultima.length < 15 && !/[.!?]$/.test(ultima);
+}
