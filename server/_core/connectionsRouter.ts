@@ -17,6 +17,7 @@ import {
 import { storePg } from "../connections/storePg";
 import { PROVEDORES } from "../connections/rotas";
 import { resolverIntegracaoMeta } from "../connections/resolver";
+import { conferirPaginaDoProjeto } from "../connections/paginaDoProjeto";
 
 const provedorSchema = z.enum(["meta"]);
 
@@ -32,27 +33,6 @@ function traduzir(e: unknown): never {
     throw new TRPCError({ code, message: e.message });
   }
   throw e;
-}
-
-/**
- * Página e Pixel do projeto ficam em client_profiles. Ao ligar outra conta Meta ao projeto, a Página
- * salva precisa ser acessível pelo novo token; se não for, é limpa e o painel pede nova escolha.
- */
-async function conferirPaginaDoProjeto(pool: any, projectId: number, token: string): Promise<boolean> {
-  const { rows } = await pool.query(`SELECT "facebookPageId" FROM client_profiles WHERE "projectId" = $1`, [projectId]);
-  const salva = String(rows[0]?.facebookPageId || "").trim();
-  if (!salva) return false;
-  const ids = new Set<string>();
-  let url: string | null = `https://graph.facebook.com/v20.0/me/accounts?fields=id&limit=100&access_token=${encodeURIComponent(token)}`;
-  for (let i = 0; url && i < 5; i++) {
-    const d: any = await fetch(url, { signal: AbortSignal.timeout(10000) }).then((r) => r.json()).catch(() => null);
-    if (!d || d.error) return false; // sem resposta confiável: não mexe na Página salva
-    for (const p of d.data ?? []) ids.add(String(p.id));
-    url = typeof d.paging?.next === "string" ? d.paging.next : null;
-  }
-  if (ids.has(salva)) return false;
-  await pool.query(`UPDATE client_profiles SET "facebookPageId" = NULL WHERE "projectId" = $1 AND "facebookPageId" = $2`, [projectId, salva]);
-  return true;
 }
 
 export const connectionsRouter = router({
@@ -124,6 +104,53 @@ export const connectionsRouter = router({
       if (token && prov.id === "meta") paginaLimpa = await conferirPaginaDoProjeto(pool, r.projectId, token).catch(() => false);
       log.info("conexoes", "conta escolhida", { userId: ctx.user!.id, projectId: r.projectId, provider: prov.id, ativo: r.ativo.id, paginaLimpa });
       return { ok: true as const, projectId: r.projectId, ativo: r.ativo, paginaLimpa };
+    }),
+
+  // ── Consultas da tela de publicação feitas no servidor ────────────────────────
+  // Antes a tela lia o token Meta no navegador (integrations.list) e chamava a Graph API direto. Com
+  // conexão por projeto, a Página escolhida tinha de vir do MESMO token que publica. Aqui o token vem do
+  // resolvedor pela campanha e nunca sai do servidor.
+
+  paginasMetaDaCampanha: protectedProcedure
+    .input(z.object({ campaignId: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      const integ: any = await resolverIntegracaoMeta({ userId: ctx.user!.id, campaignId: input.campaignId });
+      if (!integ?.accessToken) throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada para este projeto. Conecte em Integrações do projeto ou em Configurações → Meta Ads." });
+      const d: any = await fetch(
+        `https://graph.facebook.com/v19.0/me/accounts?fields=id,name,whatsapp_connected_id,connected_instagram_account&limit=100&access_token=${encodeURIComponent(integ.accessToken)}`,
+        { signal: AbortSignal.timeout(10000) },
+      ).then((r) => r.json()).catch(() => null);
+      if (!d) throw new TRPCError({ code: "BAD_REQUEST", message: "A Meta não respondeu. Tente de novo." });
+      if (d.error) throw new TRPCError({ code: "BAD_REQUEST", message: `Erro ao buscar páginas: ${d.error.message}` });
+      return { pages: (d.data ?? []).map((p: any) => ({ id: String(p.id), name: p.name, whatsapp_connected_id: p.whatsapp_connected_id ?? null, connected_instagram_account: p.connected_instagram_account ?? null })) };
+    }),
+
+  whatsappDaPagina: protectedProcedure
+    .input(z.object({ campaignId: z.number().int().positive(), pageId: z.string().regex(/^\d{3,30}$/) }))
+    .query(async ({ ctx, input }) => {
+      const integ: any = await resolverIntegracaoMeta({ userId: ctx.user!.id, campaignId: input.campaignId });
+      if (!integ?.accessToken) return { whatsapp: null };
+      const d: any = await fetch(
+        `https://graph.facebook.com/v19.0/${input.pageId}?fields=whatsapp_connected_id&access_token=${encodeURIComponent(integ.accessToken)}`,
+        { signal: AbortSignal.timeout(8000) },
+      ).then((r) => r.json()).catch(() => null);
+      return { whatsapp: d && !d.error && d.whatsapp_connected_id ? String(d.whatsapp_connected_id) : null };
+    }),
+
+  previewDoAnuncio: protectedProcedure
+    .input(z.object({
+      campaignId: z.number().int().positive(),
+      creativeId: z.string().regex(/^\d{3,30}$/),
+      formato: z.enum(["DESKTOP_FEED_STANDARD", "MOBILE_FEED_STANDARD", "INSTAGRAM_STANDARD"]),
+    }))
+    .query(async ({ ctx, input }) => {
+      const integ: any = await resolverIntegracaoMeta({ userId: ctx.user!.id, campaignId: input.campaignId });
+      if (!integ?.accessToken) return { body: null, semToken: true };
+      const d: any = await fetch(
+        `https://graph.facebook.com/v19.0/${input.creativeId}/previews?ad_format=${input.formato}&access_token=${encodeURIComponent(integ.accessToken)}`,
+        { signal: AbortSignal.timeout(10000) },
+      ).then((r) => r.json()).catch(() => null);
+      return { body: d?.data?.[0]?.body ?? null, semToken: false };
     }),
 
   /** Remove só a conexão deste projeto. Não toca api_integrations nem outros projetos. */

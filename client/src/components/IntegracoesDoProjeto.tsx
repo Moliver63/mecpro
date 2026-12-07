@@ -28,15 +28,15 @@ const MENSAGEM_DE_ERRO: Record<string, string> = {
   projeto: "Projeto não encontrado.",
 };
 
-function lerRetorno(): { conexao: string | null; erro: string | null } {
-  if (typeof window === "undefined") return { conexao: null, erro: null };
+function lerRetorno(): { conexao: string | null; erro: string | null; paginaLimpa: boolean } {
+  if (typeof window === "undefined") return { conexao: null, erro: null, paginaLimpa: false };
   const q = new URLSearchParams(window.location.search);
-  return { conexao: q.get("conexao"), erro: q.get("conexao_erro") };
+  return { conexao: q.get("conexao"), erro: q.get("conexao_erro"), paginaLimpa: q.get("pagina") === "limpa" };
 }
 
 function limparRetorno() {
   const url = new URL(window.location.href);
-  for (const k of ["conexao", "conexao_erro", "provedor"]) url.searchParams.delete(k);
+  for (const k of ["conexao", "conexao_erro", "provedor", "pagina"]) url.searchParams.delete(k);
   window.history.replaceState({}, "", url.pathname + (url.search ? url.search : ""));
 }
 
@@ -104,6 +104,7 @@ export default function IntegracoesDoProjeto({ projectId }: { projectId: number 
 
   useEffect(() => {
     if (retorno.conexao === "ok") toast.success("Meta Ads conectada a este projeto.");
+    if (retorno.paginaLimpa) toast.info("A Página do Facebook salva neste projeto não pertence a esta conta. Escolha a Página de novo no perfil do cliente.");
     if (retorno.erro) toast.error(MENSAGEM_DE_ERRO[retorno.erro] || "Autorização inválida. Clique em conectar de novo.");
     if (retorno.conexao || retorno.erro) limparRetorno();
   }, [retorno]);

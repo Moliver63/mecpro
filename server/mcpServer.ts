@@ -2472,12 +2472,16 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
       description:
         "Lista as Páginas do Facebook que a conta Meta do usuário tem acesso — " +
         "necessário pra saber qual pageId usar em publish_campaign. Chame isso " +
-        "antes de publicar, se o usuário não souber o pageId de cor.",
-      inputSchema: {},
+        "antes de publicar, se o usuário não souber o pageId de cor. Passe campaignId " +
+        "para listar as Páginas da conta que vai publicar aquela campanha.",
+      inputSchema: {
+        campaignId: z.number().int().positive().optional()
+          .describe("Campanha que vai ser publicada. Com ela, as Páginas vêm da conexão Meta do projeto da campanha."),
+      },
     },
-    async () => {
+    async ({ campaignId }: { campaignId?: number }) => {
       if (!hasScope(scope, "publish")) return scopeErrorContent("publish", scope);
-      const integration: any = await resolverIntegracaoMeta({ userId });
+      const integration: any = await resolverIntegracaoMeta({ userId, campaignId: campaignId ?? null });
       if (!integration?.accessToken) {
         return { content: [{ type: "text", text: "Conta Meta não conectada. Acesse Configurações → Meta Ads no MecProAI primeiro." }], isError: true };
       }

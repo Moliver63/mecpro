@@ -72,9 +72,11 @@ export function decifrarToken(tokenEnc: string | null | undefined, keyId: string
   const chave = chavePorId(String(keyId ?? ""), env);
   if (!chave) return null;
   try {
-    const d = createDecipheriv("aes-256-gcm", chave, Buffer.from(partes[1], "base64"));
+    const tag = Buffer.from(partes[2], "base64");
+    if (tag.length !== 16) return null; // tag truncada enfraquece a autenticação
+    const d = createDecipheriv("aes-256-gcm", chave, Buffer.from(partes[1], "base64"), { authTagLength: 16 });
     d.setAAD(Buffer.from(aad, "utf8"));
-    d.setAuthTag(Buffer.from(partes[2], "base64"));
+    d.setAuthTag(tag);
     return Buffer.concat([d.update(Buffer.from(partes[3], "base64")), d.final()]).toString("utf8");
   } catch {
     return null;

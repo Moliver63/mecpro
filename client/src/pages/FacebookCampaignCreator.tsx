@@ -190,6 +190,8 @@ export default function FacebookCampaignCreator() {
   // Meta integration
   const { data: integrations = [] } = trpc.integrations.list.useQuery() as any;
   const { data: clientProfile } = (trpc as any).clientProfile?.get?.useQuery?.({ projectId: projectIdNumber }, { enabled: !!projectIdNumber }) ?? { data: null };
+  // conexoes:legado-permitido — criador manual: o usuário vê e edita conta e token no passo 1 e publica
+  // direto do navegador. É o caminho "app próprio"; não usa a conexão por autorização do projeto.
   const metaInteg = (integrations as any[]).find((i: any) => i.provider === "meta");
 
   // Páginas do Facebook

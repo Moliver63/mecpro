@@ -90,11 +90,11 @@ export function storePg(pool: Pool): ConexoesStore {
         [id, d.tokenEnc, d.keyId, d.tokenExpiresAt, d.grantedScopes, JSON.stringify(d.assets), d.expiresAt],
       );
     },
-    async concluirTentativa(id, agora) {
+    async concluirTentativa(id, agora, escolhido) {
       const r = await pool.query(
-        `UPDATE connection_attempts SET status = 'completed', "tokenEnc" = NULL
+        `UPDATE connection_attempts SET status = 'completed', "tokenEnc" = NULL, assets = $3::jsonb
           WHERE id = $1 AND status = 'awaiting_asset' AND "expiresAt" > $2`,
-        [id, agora],
+        [id, agora, JSON.stringify([escolhido])],
       );
       return r.rowCount === 1;
     },
@@ -107,18 +107,22 @@ export function storePg(pool: Pool): ConexoesStore {
         return rows[0] ? paraConexao(rows[0]) : null;
       } catch (e) { if (tabelaAusente(e)) return null; throw e; }
     },
-    async gravarConexao(c) {
-      await pool.query(
-        `INSERT INTO project_connections
+    async gravarConexao(c, condicao) {
+      const valores = [c.projectId, c.userId, c.provider, c.capability, c.externalAssetId, c.externalAssetName, c.grantedScopes, c.tokenEnc, c.keyId, c.tokenExpiresAt, c.status];
+      const insert = `INSERT INTO project_connections
            ("projectId","userId",provider,capability,"externalAssetId","externalAssetName","grantedScopes","tokenEnc","keyId","tokenExpiresAt",status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-         ON CONFLICT ("projectId", provider, capability) DO UPDATE SET
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`;
+      const atualizar = `DO UPDATE SET
            "userId" = EXCLUDED."userId", "externalAssetId" = EXCLUDED."externalAssetId",
            "externalAssetName" = EXCLUDED."externalAssetName", "grantedScopes" = EXCLUDED."grantedScopes",
            "tokenEnc" = EXCLUDED."tokenEnc", "keyId" = EXCLUDED."keyId", "tokenExpiresAt" = EXCLUDED."tokenExpiresAt",
-           status = EXCLUDED.status, "updatedAt" = NOW()`,
-        [c.projectId, c.userId, c.provider, c.capability, c.externalAssetId, c.externalAssetName, c.grantedScopes, c.tokenEnc, c.keyId, c.tokenExpiresAt, c.status],
-      );
+           status = EXCLUDED.status, "updatedAt" = NOW()`;
+      const alvo = `ON CONFLICT ("projectId", provider, capability)`;
+      let r;
+      if (condicao.substituir) r = await pool.query(`${insert} ${alvo} ${atualizar}`, valores);
+      else if (condicao.esperado == null) r = await pool.query(`${insert} ${alvo} DO NOTHING`, valores);
+      else r = await pool.query(`${insert} ${alvo} ${atualizar} WHERE project_connections."externalAssetId" = $12`, [...valores, condicao.esperado]);
+      return (r.rowCount ?? 0) === 1;
     },
     async removerConexao(projectId, provider, capability) {
       try {

@@ -70,3 +70,27 @@ test("uploads de mídia, páginas e públicos recebem o contexto da campanha", (
   assert.match(publicar, /resolverPaginaMeta\(userId, opts\.pageId, listarPaginasMetaConectadas, \{ campaignId: opts\.campaignId \}\)/);
   assert.match(publicar, /uploadImageToMeta\(\{[\s\S]*?campaignId: opts\.campaignId/);
 });
+
+test("cliente: nenhuma tela usa no navegador o token Meta de integrations.list", () => {
+  const raizCliente = join(RAIZ, "../client/src");
+  const tsx = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    if (n === "__tests__" || n === "node_modules") return [];
+    return statSync(p).isDirectory() ? tsx(p) : /\.(ts|tsx)$/.test(n) ? [p] : [];
+  });
+  const violacoes: string[] = [];
+  for (const arq of tsx(raizCliente)) {
+    const texto = readFileSync(arq, "utf8");
+    const linhas = texto.split("\n");
+    linhas.forEach((linha, i) => {
+      const m = /(?:const|let)\s+(\w+)\s*=.*\.find\(\s*\(?\s*\w+(?:\s*:\s*any)?\s*\)?\s*=>\s*\w+\.provider\s*===\s*["']meta["']/.exec(linha)
+        || /\.find\(\s*\(?\s*\w+(?:\s*:\s*any)?\s*\)?\s*=>\s*\w+\.provider\s*===\s*["']meta["']\s*\)\s*\?\.accessToken/.exec(linha);
+      if (!m) return;
+      const usaToken = m[1] ? new RegExp(`\\b${m[1]}\\??\\.accessToken`).test(texto) : true;
+      if (!usaToken) return;
+      if (linhas.slice(Math.max(0, i - 8), i + 1).join("\n").includes("conexoes:legado-permitido")) return;
+      violacoes.push(`${relative(raizCliente, arq)}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(violacoes, [], `Token Meta lido no navegador:\n${violacoes.join("\n")}`);
+});

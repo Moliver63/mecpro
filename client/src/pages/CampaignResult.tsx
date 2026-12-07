@@ -405,30 +405,27 @@ export default function CampaignResult() {
   const { data: metaIntegration } = trpc.integrations.list.useQuery();
   const { data: clientProfile }  = (trpc as any).clientProfile?.get?.useQuery?.({ projectId }, { enabled: !!projectId }) ?? { data: null };
   const metaConnected = (metaIntegration as any[])?.some(i => i.provider === "meta" && i.isActive);
+  // Páginas, WhatsApp da Página e preview vêm do servidor, com o token que publica esta campanha
+  // (conexão do projeto, se houver). O token não passa mais pelo navegador.
+  const metaApi = trpc.useUtils();
 
   let refetchCampaign: (() => void) | undefined;
 
   async function fetchPages() {
     setLoadingPages(true);
     try {
-      const integration = (metaIntegration as any[])?.find(i => i.provider === "meta");
-      const token = integration?.accessToken;
-      if (!token) { toast.error("Token Meta não encontrado. Reconecte em Configurações → Meta Ads."); return; }
-
-      // Busca páginas + campos de WhatsApp vinculado automaticamente
-      const res = await fetch(
-        `https://graph.facebook.com/v19.0/me/accounts?fields=id,name,whatsapp_connected_id,connected_instagram_account&access_token=${token}`
-      );
-      const data = await res.json();
-      if (data.error) { toast.error(`Erro ao buscar páginas: ${data.error.message}`); return; }
-      const list = data.data || [];
+      // Busca páginas + campos de WhatsApp vinculado automaticamente (no servidor)
+      let list: any[] = [];
+      try {
+        list = (await (metaApi as any).client.connections.paginasMetaDaCampanha.query({ campaignId: id })).pages || [];
+      } catch (e: any) { toast.error(e?.message || "Erro ao buscar páginas do Facebook."); return; }
       setPages(list);
 
       if (list.length === 1) {
         setPageId(list[0].id);
 
         // Auto-detecta WhatsApp vinculado à página
-        await autoDetectWhatsApp(list[0], token);
+        await autoDetectWhatsApp(list[0]);
       }
       if (list.length === 0) toast.error("Nenhuma página encontrada nessa conta.");
     } catch (e: any) {
@@ -437,7 +434,7 @@ export default function CampaignResult() {
   }
 
   // Busca automaticamente o WhatsApp vinculado à página do Facebook
-  async function autoDetectWhatsApp(page: any, token: string) {
+  async function autoDetectWhatsApp(page: any) {
     try {
       let digits = "";
 
@@ -449,14 +446,9 @@ export default function CampaignResult() {
 
       // 2. Busca extra via Graph API se não veio na listagem
       if (!digits || digits.length < 8) {
-        const waRes = await fetch(
-          `https://graph.facebook.com/v19.0/${page.id}?fields=whatsapp_connected_id,name&access_token=${token}`
-        );
-        const waData = await waRes.json();
-        if (!waData.error) {
-          const phone = waData.whatsapp_connected_id;
-          if (phone) digits = String(phone).replace(/\D/g, "");
-        }
+        const waData: any = await (metaApi as any).client.connections.whatsappDaPagina.query({ campaignId: id, pageId: String(page.id) }).catch(() => null);
+        const phone = waData?.whatsapp;
+        if (phone) digits = String(phone).replace(/\D/g, "");
       }
 
       if (!digits || digits.length < 8) return;
@@ -651,16 +643,13 @@ export default function CampaignResult() {
     setLoadingPreview(true);
     try {
       // Usa a integração Meta já carregada via tRPC (não window.__metaIntegration)
-      const integration = (metaIntegration as any[])?.find((i: any) => i.provider === "meta");
-      const token = integration?.accessToken ?? "";
-      if (!token) { setPreviewHtml("<p style='color:#888'>Token Meta não disponível para preview. Reconecte em Configurações → Meta Ads.</p>"); return; }
-      const formats = ["DESKTOP_FEED_STANDARD", "MOBILE_FEED_STANDARD", "INSTAGRAM_STANDARD"];
+      const formats = ["DESKTOP_FEED_STANDARD", "MOBILE_FEED_STANDARD", "INSTAGRAM_STANDARD"] as const;
       const previews: string[] = [];
       for (const fmt of formats) {
-        const res  = await fetch(`https://graph.facebook.com/v19.0/${creativeId}/previews?ad_format=${fmt}&access_token=${token}`);
-        const data = await res.json();
-        if (data?.data?.[0]?.body) {
-          previews.push(`<div style="margin-bottom:24px"><strong style="font-size:12px;color:#666;text-transform:uppercase;letter-spacing:1px">${fmt.replace(/_/g,' ')}</strong><div style="border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;margin-top:8px">${data.data[0].body}</div></div>`);
+        const data: any = await (metaApi as any).client.connections.previewDoAnuncio.query({ campaignId: id, creativeId: String(creativeId), formato: fmt }).catch(() => null);
+        if (data?.semToken) { setPreviewHtml("<p style='color:#888'>Conta Meta não conectada para este projeto. Conecte em Integrações do projeto ou em Configurações → Meta Ads.</p>"); return; }
+        if (data?.body) {
+          previews.push(`<div style="margin-bottom:24px"><strong style="font-size:12px;color:#666;text-transform:uppercase;letter-spacing:1px">${fmt.replace(/_/g,' ')}</strong><div style="border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;margin-top:8px">${data.body}</div></div>`);
         }
       }
       setPreviewHtml(previews.length ? previews.join("") : "<p style='color:#888'>Preview não disponível para este criativo.</p>");
@@ -4184,10 +4173,7 @@ ${sc.cta}`); }}
                         <select className="input" style={{ width: "100%", marginBottom: 4 }} value={pageId} onChange={e => {
                           setPageId(e.target.value);
                           const selected = pages.find((p: any) => p.id === e.target.value);
-                          const integration = (metaIntegration as any[])?.find(i => i.provider === "meta");
-                          if (selected && integration?.accessToken) {
-                            autoDetectWhatsApp(selected, integration.accessToken);
-                          }
+                          if (selected) autoDetectWhatsApp(selected);
                         }}>
                           <option value="">Selecione uma página...</option>
                           {pages.map((p: any) => <option key={p.id} value={p.id}>{p.name} ({p.id})</option>)}

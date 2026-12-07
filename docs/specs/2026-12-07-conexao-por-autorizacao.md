@@ -224,3 +224,24 @@ Para ligar (Michel):
 1. Render: `CONNECTION_ENC_KEY` (32 bytes aleatórios em base64, ou 64 caracteres hex). Opcional `CONNECTION_ENC_KEY_ID` (padrão `k1`).
 2. App Meta `mecproapp`: cadastrar `https://www.mecproai.com/api/connections/callback/meta` em "URIs de redirecionamento do OAuth válidos".
 3. Testar com uma conta que não seja a do Michel e só então `CONNECTIONS_META_ENABLED=1`.
+
+### Revisão Goldfish do diff (PR B)
+
+| Rodada | Fase | Bloqueantes | Riscos | Resultado |
+|---|---|---|---|---|
+| 1 | diff | 1 | 7 | Corrigidos: o bloqueante e os riscos 3 a 8 e 10 (parcial). Ficaram em aberto os riscos 2 e 9, descritos abaixo. |
+
+Corrigido na rodada 1:
+- BLOQUEANTE: a tela de publicação lia o token antigo no navegador para Páginas, WhatsApp da Página e preview. Agora isso é feito no servidor (`connections.paginasMetaDaCampanha`, `whatsappDaPagina`, `previewDoAnuncio`) com o token da campanha. O MCP `list_meta_pages` aceita `campaignId`. O teste de fonte também varre `client/src`.
+- Resolvedor com falha fechada: erro de banco com projeto, campanha ou objeto no pedido devolve "não conectada" e não cai no token antigo.
+- A Página do projeto é conferida nos dois caminhos de conclusão (retorno automático e escolha manual).
+- Corrida entre abas: gravação condicionada à conta que a confirmação viu (ou `substituir`). Clique duplo na mesma conta responde como já feito.
+- Início da conexão: recusa `Sec-Fetch-Site: cross-site` e leva para o host do `redirect_uri` antes de gravar o cookie.
+- `allPlatformCampaigns` agrupa por conexão.
+- Cifra exige tag de 16 bytes.
+
+Em aberto (decisão do Michel):
+- Risco 2: campanha publicada pela conexão antiga na conta A, e o projeto ligado depois à conta B. Métricas, alerta de pausa e o motor financeiro passam a usar o token de B para objetos de A. A correção é gravar na campanha a conta usada ao publicar e resolver por (projeto, conta). Até lá, ao ligar uma conta diferente da que o projeto já usava, as campanhas antigas daquele projeto ficam sem métrica e sem pausa por saldo.
+- Risco 9: tabelas novas não declaradas em `server/schema.ts` e sem teste com Postgres real da migração rodando duas vezes.
+- Opcionais: persistir erro 190 como `needs_reauth`; limitar as consultas à Meta em `projetoDoObjetoMeta` na ação em lote; `pageId` informado manualmente não é conferido contra a lista do token (a Meta recusa na publicação).
+- `calcDistribution`, `fetchActiveCampaigns`, saldo e relatório geral continuam mostrando só a conta da conexão do usuário.

@@ -14495,7 +14495,7 @@ const mediaBudgetRouter = router({
 
       // Busca campanhas publicadas com sucesso do usuário (via projetos)
       const mecproCamps = await pool.query(`
-        SELECT c.id, c.name, c."metaCampaignId", c."googleCampaignId", c."tiktokCampaignId",
+        SELECT c.id, c.name, c."metaCampaignId", c."googleCampaignId", c."tiktokCampaignId", c."projectId",
                c."metaAdSetId", c."googleAdGroupId", c."tiktokAdGroupId",
                c.platform, c."publishStatus", c."publishedAt"
         FROM campaigns c
@@ -14530,19 +14530,31 @@ const mediaBudgetRouter = router({
       // ── META ADS ──────────────────────────────────────────────────────────────
       if (metaIds.length > 0) {
         try {
-          const metaInt = await resolverIntegracaoMeta({ userId: userId });
-          if (metaInt && (metaInt as any).accessToken && (metaInt as any).adAccountId) {
-            const token = (metaInt as any).accessToken as string;
-            const act   = sanitizeAdAccountId((metaInt as any).adAccountId) ?? "act_";
-
-            // Busca insights apenas das campanhas MECPro
-            const filterParam = encodeURIComponent(JSON.stringify([{ field: "campaign.id", operator: "IN", value: metaIds }]));
-            const insRes = await fetch(
-              `https://graph.facebook.com/v19.0/${act}/insights?fields=campaign_id,campaign_name,impressions,clicks,spend,ctr,cpc,actions&time_range={"since":"${since}","until":"${today()}"}&level=campaign&filtering=${filterParam}&limit=200&access_token=${token}`,
-              { signal: AbortSignal.timeout(15000) }
-            );
-            const insData: any = await insRes.json();
-            const metaRows = insData.data || [];
+          // Cada campanha na conta da conexão do projeto dela (ou na do usuário): agrupa por conta+token.
+          const integracaoDoProjeto = criarResolvedorMetaPorProjeto(userId);
+          const grupos = new Map<string, { token: string; act: string; ids: string[] }>();
+          for (const c of dbCamps as any[]) {
+            if (!c.metaCampaignId) continue;
+            const mi: any = await integracaoDoProjeto(c.projectId);
+            if (!mi?.accessToken || !mi?.adAccountId) continue;
+            const act = sanitizeAdAccountId(mi.adAccountId) ?? "act_";
+            const chave = `${act}|${mi.origemConexao === "projeto" ? c.projectId : "usuario"}`;
+            const g: { token: string; act: string; ids: string[] } = grupos.get(chave) ?? { token: String(mi.accessToken), act, ids: [] };
+            g.ids.push(String(c.metaCampaignId));
+            grupos.set(chave, g);
+          }
+          if (grupos.size > 0) {
+            const metaRows: any[] = [];
+            for (const g of grupos.values()) {
+              // Busca insights apenas das campanhas MECPro
+              const filterParam = encodeURIComponent(JSON.stringify([{ field: "campaign.id", operator: "IN", value: g.ids }]));
+              const insRes = await fetch(
+                `https://graph.facebook.com/v19.0/${g.act}/insights?fields=campaign_id,campaign_name,impressions,clicks,spend,ctr,cpc,actions&time_range={"since":"${since}","until":"${today()}"}&level=campaign&filtering=${filterParam}&limit=200&access_token=${g.token}`,
+                { signal: AbortSignal.timeout(15000) }
+              );
+              const insData: any = await insRes.json();
+              metaRows.push(...(insData.data || []));
+            }
 
             // Para campanhas sem dados no período, inclui mesmo assim com spend=0
             const metaWithData = new Set(metaRows.map((r: any) => String(r.campaign_id)));

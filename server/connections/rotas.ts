@@ -14,7 +14,8 @@ import { jwtVerify } from "jose";
 import { ENV } from "../_core/env";
 import { getPool, getUserById } from "../db";
 import { log } from "../logger";
-import { ErroConexao, iniciarConexao, processarRetorno, nomeDoCookie, type ProvedorConexao } from "./nucleo";
+import { ErroConexao, iniciarConexao, processarRetorno, nomeDoCookie, tokenDaConexao, type ProvedorConexao } from "./nucleo";
+import { conferirPaginaDoProjeto } from "./paginaDoProjeto";
 import { storePg } from "./storePg";
 import { provedorMeta } from "./provedorMeta";
 
@@ -50,6 +51,16 @@ export function registrarRotasDeConexao(app: Express) {
     const prov = PROVEDORES[String(req.params.provider)];
     const projectId = idProjeto(req.query.projectId);
     if (!prov || !projectId) return res.redirect(destino(projectId, { conexao_erro: "invalida" }));
+    // Só começa a partir do próprio painel: um site de fora não abre uma conexão no navegador da vítima.
+    if (String(req.get("sec-fetch-site") || "") === "cross-site") return res.redirect(destino(projectId, { conexao_erro: "invalida" }));
+    // O cookie da tentativa e o login só voltam se o início for no mesmo host do retorno (com ou sem www).
+    try {
+      const retorno = new URL(prov.redirectUri());
+      const host = String(req.get("host") || "");
+      if (host && retorno.host !== host && /(^|\.)mecproai\.com$/.test(retorno.hostname)) {
+        return res.redirect(`${retorno.origin}${req.originalUrl}`);
+      }
+    } catch { /* redirect_uri inválido: o provedor recusa adiante */ }
     const userId = await usuarioDaSessao(req);
     if (!userId) return res.redirect(`/login?redirect=${encodeURIComponent(`/projects/${projectId}`)}`);
     const pool = await getPool();
@@ -82,8 +93,14 @@ export function registrarRotasDeConexao(app: Express) {
       });
       if (r.tipo === "concluida") {
         res.clearCookie(nomeDoCookie(r.attemptId), { path: CAMINHO_COOKIE });
-        log.info("conexoes", "conexão concluída", { userId, projectId: r.projectId, provider: prov.id, ativo: r.ativo.id });
-        return res.redirect(destino(r.projectId, { conexao: "ok", provedor: prov.id }));
+        let paginaLimpa = false;
+        try {
+          const conexao = await storePg(pool).buscarConexao(r.projectId, prov.id, prov.capacidade);
+          const token = conexao ? tokenDaConexao(conexao) : null;
+          if (token && prov.id === "meta") paginaLimpa = await conferirPaginaDoProjeto(pool, r.projectId, token);
+        } catch { /* sem resposta confiável: a Página salva fica como está */ }
+        log.info("conexoes", "conexão concluída", { userId, projectId: r.projectId, provider: prov.id, ativo: r.ativo.id, paginaLimpa });
+        return res.redirect(destino(r.projectId, { conexao: "ok", provedor: prov.id, ...(paginaLimpa ? { pagina: "limpa" } : {}) }));
       }
       if (r.tipo === "escolher") {
         // O cookie continua: a escolha da conta confere o mesmo navegador.

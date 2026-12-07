@@ -47,13 +47,19 @@ function memoria(donos: Record<number, number>) {
       const t = tentativas.get(id); if (!t || t.status !== "exchanging") return;
       Object.assign(t, { status: "awaiting_asset", ...d });
     },
-    async concluirTentativa(id, agora) {
+    async concluirTentativa(id, agora, escolhido) {
       const t = tentativas.get(id);
       if (!t || t.status !== "awaiting_asset" || t.expiresAt <= agora) return false;
-      t.status = "completed"; t.tokenEnc = null; return true;
+      t.status = "completed"; t.tokenEnc = null; t.assets = [escolhido]; return true;
     },
     async buscarConexao(p, pr, c) { const x = conexoes.get(k(p, pr, c)); return x ? { ...x } : null; },
-    async gravarConexao(c) { conexoes.set(k(c.projectId, c.provider, c.capability), { ...c }); },
+    async gravarConexao(c, condicao) {
+      const chave = k(c.projectId, c.provider, c.capability);
+      await Promise.resolve(); // deixa a outra confirmação simultânea avançar, como no banco
+      const atual = conexoes.get(chave);
+      if (!condicao.substituir && (atual?.externalAssetId ?? null) !== condicao.esperado) return false;
+      conexoes.set(chave, { ...c }); return true;
+    },
     async removerConexao(p, pr, c) { return conexoes.delete(k(p, pr, c)) ? 1 : 0; },
     async listarConexoes(p) { return [...conexoes.values()].filter((c) => c.projectId === p); },
   };
@@ -91,6 +97,13 @@ test("cifra: decifra só com o mesmo AAD; copiado para outra linha não decifra"
   assert.equal(decifrarToken(c.tokenEnc, c.keyId, "70|meta|ads|111", ENV), "abc");
   assert.equal(decifrarToken(c.tokenEnc, c.keyId, "71|meta|ads|111", ENV), null);
   assert.equal(decifrarToken(c.tokenEnc, c.keyId, "70|meta|ads|222", ENV), null);
+});
+
+test("cifra: tag de autenticação truncada é recusada", () => {
+  const c = cifrarToken("abc", "x", ENV);
+  const [v, iv, tag, ct] = c.tokenEnc.split(".");
+  const curta = Buffer.from(tag, "base64").subarray(0, 4).toString("base64");
+  assert.equal(decifrarToken([v, iv, curta, ct].join("."), c.keyId, "x", ENV), null);
 });
 
 test("cifra: sem chave não cifra nem decifra; chave antiga continua valendo após rotação", () => {
@@ -217,8 +230,12 @@ test("confirmação repetida ou simultânea não duplica", async () => {
   const prov = provedor(DOIS);
   const { ini, state, cookies } = await iniciar(store, prov);
   await processarRetorno({ store, prov, userId: 7, query: { code: "c", state }, cookies, env: ENV });
+  let gravacoes = 0;
+  const gravar = store.gravarConexao.bind(store);
+  store.gravarConexao = async (c, cond) => { gravacoes++; return gravar(c, cond); };
   const args = { store, prov, userId: 7, attemptId: ini.attemptId, assetId: "111", substituir: false, cookies, env: ENV };
   const [a, b] = await Promise.all([confirmarAtivo(args), confirmarAtivo(args)]);
+  assert.equal(gravacoes, 1, "só uma confirmação passa da conclusão atômica");
   assert.equal(a.ok && b.ok, true);
   assert.equal(conexoes.size, 1);
   const de3 = await confirmarAtivo(args);
@@ -359,4 +376,34 @@ test("cache por projeto resolve uma vez e separa projetos", async () => {
   assert.equal((await porProjeto(70)).accessToken, "DO_PROJETO");
   assert.equal((await porProjeto(71)).accessToken, "LEGADO");
   assert.equal(chamadas, 2);
+});
+
+test("duas abas confirmando contas diferentes ao mesmo tempo: só uma grava, a outra é avisada", async () => {
+  const { store, conexoes } = memoria({ 70: 7 });
+  const prov = provedor(DOIS);
+  const a = await iniciar(store, prov);
+  const b = await iniciar(store, prov);
+  await processarRetorno({ store, prov, userId: 7, query: { code: "ca", state: a.state }, cookies: a.cookies, env: ENV });
+  await processarRetorno({ store, prov, userId: 7, query: { code: "cb", state: b.state }, cookies: b.cookies, env: ENV });
+  const r = await Promise.allSettled([
+    confirmarAtivo({ store, prov, userId: 7, attemptId: a.ini.attemptId, assetId: "111", substituir: false, cookies: a.cookies, env: ENV }),
+    confirmarAtivo({ store, prov, userId: 7, attemptId: b.ini.attemptId, assetId: "222", substituir: false, cookies: b.cookies, env: ENV }),
+  ]);
+  const ok = r.filter((x) => x.status === "fulfilled" && (x.value as any).ok);
+  assert.equal(ok.length, 1);
+  const vencedora = ((ok[0] as any).value.ativo.id);
+  assert.equal([...conexoes.values()][0].externalAssetId, vencedora);
+});
+
+test("resolvedor: erro de banco com projeto ou campanha no pedido NÃO cai no token legado", async () => {
+  const quebra = async () => { throw new Error("db fora"); };
+  for (const extra of [{ donoDoProjeto: quebra }, { conexaoDoProjeto: quebra }, { projetoDaCampanha: quebra }, { projetoDoObjetoMeta: quebra }]) {
+    const deps = { ...depsResolver({}, { 70: 7 }, { 500: 70 }, { "120249006558020375": 70 }), ...extra };
+    assert.equal(await resolverIntegracaoMeta({ userId: 7, projectId: 70 }, deps as any) === null
+      || await resolverIntegracaoMeta({ userId: 7, campaignId: 500 }, deps as any) === null
+      || await resolverIntegracaoMeta({ userId: 7, metaObjectId: "120249006558020375" }, deps as any) === null, true);
+  }
+  const deps = { ...depsResolver({}, { 70: 7 }), donoDoProjeto: quebra };
+  assert.equal(await resolverIntegracaoMeta({ userId: 7, projectId: 70 }, deps as any), null);
+  assert.equal((await resolverIntegracaoMeta({ userId: 7 }, deps as any)).accessToken, "LEGADO");
 });

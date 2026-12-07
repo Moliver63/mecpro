@@ -54,18 +54,19 @@ async function carregarDepsPadrao(): Promise<DepsResolver> {
   const { storePg } = await import("./storePg");
   const { log } = await import("../logger");
   let store: ReturnType<typeof storePg> | null = null;
+  // Sem banco é erro, não "nenhuma conexão": o resolvedor fecha em vez de cair no token legado.
   const loja = async () => {
     if (store) return store;
     const pool = await db.getPool();
-    if (!pool) return null;
+    if (!pool) throw new Error("banco indisponível");
     store = storePg(pool);
     return store;
   };
   depsPadrao = {
     // Leitura legada do token Meta: só existe aqui.
     legado: (userId) => db.getApiIntegration(userId, "meta"),
-    conexaoDoProjeto: async (projectId) => (await loja())?.buscarConexao(projectId, "meta", "ads") ?? null,
-    donoDoProjeto: async (projectId) => (await loja())?.donoDoProjeto(projectId) ?? null,
+    conexaoDoProjeto: async (projectId) => (await loja()).buscarConexao(projectId, "meta", "ads"),
+    donoDoProjeto: async (projectId) => (await loja()).donoDoProjeto(projectId),
     projetoDaCampanha: async (campaignId) => {
       const c = await db.getCampaignById(campaignId);
       return c?.projectId ? Number(c.projectId) : null;
@@ -132,14 +133,17 @@ function comoIntegracao(c: ConexaoProjeto, token: string, env: Env) {
   };
 }
 
-/** Projeto efetivo do pedido (direto ou pela campanha), ou null. */
+/**
+ * Projeto efetivo do pedido (direto, pela campanha ou pelo objeto da Meta), ou null.
+ * Erro de consulta propaga: quem chama decide fechar em vez de usar o token legado.
+ */
 async function projetoDoPedido(p: PedidoMeta, deps: DepsResolver): Promise<number | null> {
   const direto = idValido(p.projectId);
   if (direto) return direto;
   const campanha = idValido(p.campaignId);
-  if (campanha) return deps.projetoDaCampanha(campanha).catch(() => null);
+  if (campanha) return deps.projetoDaCampanha(campanha);
   const objeto = String(p.metaObjectId ?? "").trim();
-  if (/^\d{5,30}$/.test(objeto)) return deps.projetoDoObjetoMeta(p.userId, objeto).catch(() => null);
+  if (/^\d{5,30}$/.test(objeto)) return deps.projetoDoObjetoMeta(p.userId, objeto);
   return null;
 }
 
@@ -162,11 +166,23 @@ export function criarResolvedorMetaPorProjeto(userId: number, injetado?: Partial
  */
 export async function resolverIntegracaoMeta(p: PedidoMeta, injetado?: Partial<DepsResolver>): Promise<any | null> {
   const deps: DepsResolver = { ...(await (injetado?.legado ? Promise.resolve(null) : carregarDepsPadrao())), ...injetado } as DepsResolver;
-  const projectId = await projetoDoPedido(p, deps);
+  // Falha fechada: com projeto, campanha ou objeto da Meta no pedido, qualquer erro de consulta devolve
+  // null ("não conectada") em vez de cair no token legado, que pode ser de outra conta de anúncios.
+  let projectId: number | null;
+  let dono: number | null = null;
+  let conexao: ConexaoProjeto | null = null;
+  try {
+    projectId = await projetoDoPedido(p, deps);
+    if (projectId) {
+      dono = await deps.donoDoProjeto(projectId);
+      if (dono != null && dono === p.userId) conexao = await deps.conexaoDoProjeto(projectId);
+    }
+  } catch (e: any) {
+    deps.avisar("resolvedor Meta: consulta falhou, operação recusada sem usar o token legado", { erro: String(e?.message || e).slice(0, 160) });
+    return null;
+  }
   if (projectId) {
-    const dono = await deps.donoDoProjeto(projectId).catch(() => null);
     if (dono != null && dono === p.userId) {
-      const conexao = await deps.conexaoDoProjeto(projectId);
       if (conexao) {
         const token = tokenDaConexao(conexao, deps.agora(), deps.env);
         if (token) return comoIntegracao(conexao, token, deps.env);

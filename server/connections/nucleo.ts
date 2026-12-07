@@ -89,10 +89,14 @@ export interface ConexoesStore {
   consumirTentativa(id: string, agora: Date): Promise<boolean>;
   marcarFalha(id: string, motivo: string): Promise<void>;
   guardarAguardandoAtivo(id: string, dados: { tokenEnc: string; keyId: string; tokenExpiresAt: Date | null; grantedScopes: string; assets: Ativo[]; expiresAt: Date }): Promise<void>;
-  /** awaiting_asset -> completed (apaga o token da tentativa). true = concluiu agora. */
-  concluirTentativa(id: string, agora: Date): Promise<boolean>;
+  /** awaiting_asset -> completed (apaga o token e guarda só a conta escolhida). true = concluiu agora. */
+  concluirTentativa(id: string, agora: Date, escolhido: Ativo): Promise<boolean>;
   buscarConexao(projectId: number, provider: string, capability: string): Promise<ConexaoProjeto | null>;
-  gravarConexao(c: ConexaoProjeto): Promise<void>;
+  /**
+   * Grava a conexão do projeto. Sem `substituir`, só grava se a conta atual ainda for `esperado`
+   * (null = não havia conexão). Devolve false quando outra confirmação gravou antes (corrida entre abas).
+   */
+  gravarConexao(c: ConexaoProjeto, condicao: { substituir: boolean; esperado: string | null }): Promise<boolean>;
   removerConexao(projectId: number, provider: string, capability: string): Promise<number>;
   listarConexoes(projectId: number): Promise<ConexaoProjeto[]>;
 }
@@ -331,11 +335,8 @@ export async function confirmarAtivo(args: {
 
   const t = await store.buscarTentativa(args.attemptId).catch(() => null);
   // Repetir a confirmação depois de concluída não duplica nada: devolve o que já está gravado.
-  if (t && t.status === "completed" && t.userId === args.userId && cookieConfere(t, args.cookies)) {
-    const c = await store.buscarConexao(t.projectId, t.provider, t.capability);
-    if (c && c.externalAssetId === args.assetId) {
-      return { ok: true, projectId: t.projectId, ativo: { id: c.externalAssetId, name: c.externalAssetName ?? c.externalAssetId }, idempotente: true };
-    }
+  if (t && t.status === "completed" && t.userId === args.userId && cookieConfere(t, args.cookies) && t.assets?.[0]?.id === args.assetId) {
+    return { ok: true, projectId: t.projectId, ativo: t.assets[0], idempotente: true };
   }
 
   const tentativa = await tentativaDoNavegador(store, args.userId, args.attemptId, args.cookies, agora);
@@ -355,15 +356,16 @@ export async function confirmarAtivo(args: {
   if (!token) throw new ErroConexao("expirada", "A autorização expirou. Clique em conectar de novo.");
 
   // Concluir antes de gravar: entre duas confirmações simultâneas, só uma passa daqui.
-  if (!(await store.concluirTentativa(tentativa.id, new Date(agora)))) {
-    const c = await store.buscarConexao(tentativa.projectId, tentativa.provider, tentativa.capability);
-    if (c && c.externalAssetId === ativo.id) return { ok: true, projectId: tentativa.projectId, ativo, idempotente: true };
+  if (!(await store.concluirTentativa(tentativa.id, new Date(agora), ativo))) {
+    // Clique duplo: a outra confirmação desta mesma tentativa escolheu a mesma conta.
+    const depois = await store.buscarTentativa(tentativa.id).catch(() => null);
+    if (depois?.status === "completed" && depois.assets?.[0]?.id === ativo.id) return { ok: true, projectId: tentativa.projectId, ativo, idempotente: true };
     throw new ErroConexao("ja_usada", "Esta autorização já foi usada. Clique em conectar de novo.");
   }
 
   const base = { projectId: tentativa.projectId, provider: tentativa.provider, capability: tentativa.capability, externalAssetId: ativo.id };
   const cifrado = cifrarToken(token, aadDoProjeto(base), env);
-  await store.gravarConexao({
+  const gravou = await store.gravarConexao({
     ...base,
     userId: args.userId,
     externalAssetName: ativo.name || null,
@@ -372,7 +374,12 @@ export async function confirmarAtivo(args: {
     keyId: cifrado.keyId,
     tokenExpiresAt: tentativa.tokenExpiresAt,
     status: "active",
-  });
+  }, { substituir: args.substituir, esperado: atual?.externalAssetId ?? null });
+  if (!gravou) {
+    const agoraNoBanco = await store.buscarConexao(tentativa.projectId, tentativa.provider, tentativa.capability);
+    if (agoraNoBanco?.externalAssetId === ativo.id) return { ok: true, projectId: tentativa.projectId, ativo, idempotente: true };
+    throw new ErroConexao("conflito", "Outra janela acabou de ligar outra conta a este projeto. Atualize a página e confira.");
+  }
   return { ok: true, projectId: tentativa.projectId, ativo, idempotente: false };
 }
 
