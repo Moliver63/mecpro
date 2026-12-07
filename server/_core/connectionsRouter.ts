@@ -116,13 +116,16 @@ export const connectionsRouter = router({
     .query(async ({ ctx, input }) => {
       const integ: any = await resolverIntegracaoMeta({ userId: ctx.user!.id, campaignId: input.campaignId });
       if (!integ?.accessToken) throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada para este projeto. Conecte em Integrações do projeto ou em Configurações → Meta Ads." });
-      const d: any = await fetch(
-        `https://graph.facebook.com/v19.0/me/accounts?fields=id,name,whatsapp_connected_id,connected_instagram_account&limit=100&access_token=${encodeURIComponent(integ.accessToken)}`,
-        { signal: AbortSignal.timeout(10000) },
-      ).then((r) => r.json()).catch(() => null);
-      if (!d) throw new TRPCError({ code: "BAD_REQUEST", message: "A Meta não respondeu. Tente de novo." });
-      if (d.error) throw new TRPCError({ code: "BAD_REQUEST", message: `Erro ao buscar páginas: ${d.error.message}` });
-      return { pages: (d.data ?? []).map((p: any) => ({ id: String(p.id), name: p.name, whatsapp_connected_id: p.whatsapp_connected_id ?? null, connected_instagram_account: p.connected_instagram_account ?? null })) };
+      const pages: any[] = [];
+      let url: string | null = `https://graph.facebook.com/v19.0/me/accounts?fields=id,name,whatsapp_connected_id,connected_instagram_account&limit=100&access_token=${encodeURIComponent(integ.accessToken)}`;
+      for (let i = 0; url && i < 5; i++) {
+        const d: any = await fetch(url, { signal: AbortSignal.timeout(10000) }).then((r) => r.json()).catch(() => null);
+        if (!d) throw new TRPCError({ code: "BAD_REQUEST", message: "A Meta não respondeu. Tente de novo." });
+        if (d.error) throw new TRPCError({ code: "BAD_REQUEST", message: `Erro ao buscar páginas: ${d.error.message}` });
+        pages.push(...(d.data ?? []));
+        url = typeof d.paging?.next === "string" ? d.paging.next : null;
+      }
+      return { pages: pages.map((p: any) => ({ id: String(p.id), name: p.name, whatsapp_connected_id: p.whatsapp_connected_id ?? null, connected_instagram_account: p.connected_instagram_account ?? null })) };
     }),
 
   whatsappDaPagina: protectedProcedure

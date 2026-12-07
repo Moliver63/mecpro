@@ -393,16 +393,33 @@ test("duas abas confirmando contas diferentes ao mesmo tempo: só uma grava, a o
   assert.equal(ok.length, 1);
   const vencedora = ((ok[0] as any).value.ativo.id);
   assert.equal([...conexoes.values()][0].externalAssetId, vencedora);
+  // a aba que perdeu, clicando de novo, NÃO recebe "conectada"
+  const perdedora = vencedora === "111" ? { t: b, id: "222" } : { t: a, id: "111" };
+  await assert.rejects(confirmarAtivo({ store, prov, userId: 7, attemptId: perdedora.t.ini.attemptId, assetId: perdedora.id, substituir: false, cookies: perdedora.t.cookies, env: ENV }), /outra conta/);
+});
+
+test("confirmação repetida depois de desconectar não diz que está conectada", async () => {
+  const { store } = memoria({ 70: 7 });
+  const prov = provedor(DOIS);
+  const { ini, state, cookies } = await iniciar(store, prov);
+  await processarRetorno({ store, prov, userId: 7, query: { code: "c", state }, cookies, env: ENV });
+  const args = { store, prov, userId: 7, attemptId: ini.attemptId, assetId: "111", substituir: false, cookies, env: ENV };
+  assert.equal((await confirmarAtivo(args)).ok, true);
+  await desconectar({ store, userId: 7, projectId: 70, provider: "meta", capability: "ads" });
+  await assert.rejects(confirmarAtivo(args), /outra conta/);
 });
 
 test("resolvedor: erro de banco com projeto ou campanha no pedido NÃO cai no token legado", async () => {
   const quebra = async () => { throw new Error("db fora"); };
-  for (const extra of [{ donoDoProjeto: quebra }, { conexaoDoProjeto: quebra }, { projetoDaCampanha: quebra }, { projetoDoObjetoMeta: quebra }]) {
-    const deps = { ...depsResolver({}, { 70: 7 }, { 500: 70 }, { "120249006558020375": 70 }), ...extra };
-    assert.equal(await resolverIntegracaoMeta({ userId: 7, projectId: 70 }, deps as any) === null
-      || await resolverIntegracaoMeta({ userId: 7, campaignId: 500 }, deps as any) === null
-      || await resolverIntegracaoMeta({ userId: 7, metaObjectId: "120249006558020375" }, deps as any) === null, true);
+  const base = () => depsResolver({}, { 70: 7 }, { 500: 70 }, { "120249006558020375": 70 });
+  const pedidos = [{ userId: 7, projectId: 70 }, { userId: 7, campaignId: 500 }, { userId: 7, metaObjectId: "120249006558020375" }];
+  for (const p of pedidos) {
+    for (const quebrado of ["donoDoProjeto", "conexaoDoProjeto"] as const) {
+      assert.equal(await resolverIntegracaoMeta(p, { ...base(), [quebrado]: quebra } as any), null, `${JSON.stringify(p)} com ${quebrado} quebrado`);
+    }
   }
+  assert.equal(await resolverIntegracaoMeta(pedidos[1], { ...base(), projetoDaCampanha: quebra } as any), null);
+  assert.equal(await resolverIntegracaoMeta(pedidos[2], { ...base(), projetoDoObjetoMeta: quebra } as any), null);
   const deps = { ...depsResolver({}, { 70: 7 }), donoDoProjeto: quebra };
   assert.equal(await resolverIntegracaoMeta({ userId: 7, projectId: 70 }, deps as any), null);
   assert.equal((await resolverIntegracaoMeta({ userId: 7 }, deps as any)).accessToken, "LEGADO");

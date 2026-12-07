@@ -287,8 +287,13 @@ export async function processarRetorno(args: {
   else if (ativos.length === 1) automatico = ativos[0];
 
   if (automatico) {
-    const r = await confirmarAtivo({ store, prov, userId: args.userId, attemptId: t.id, assetId: automatico.id, substituir: false, cookies, agora, env });
-    if (r.ok) return { tipo: "concluida", projectId: t.projectId, attemptId: t.id, ativo: r.ativo };
+    try {
+      const r = await confirmarAtivo({ store, prov, userId: args.userId, attemptId: t.id, assetId: automatico.id, substituir: false, cookies, agora, env });
+      if (r.ok) return { tipo: "concluida", projectId: t.projectId, attemptId: t.id, ativo: r.ativo };
+    } catch (e) {
+      if (e instanceof ErroConexao) return { tipo: "erro", codigo: e.codigo, projectId: t.projectId, attemptId: t.id };
+      throw e;
+    }
   }
   return { tipo: "escolher", projectId: t.projectId, attemptId: t.id };
 }
@@ -335,8 +340,12 @@ export async function confirmarAtivo(args: {
 
   const t = await store.buscarTentativa(args.attemptId).catch(() => null);
   // Repetir a confirmação depois de concluída não duplica nada: devolve o que já está gravado.
+  // Só é "já feito" se o projeto estiver de fato gravado nesta conta (a aba que perdeu uma corrida, ou
+  // uma confirmação repetida depois de desconectar, não recebe "ok").
   if (t && t.status === "completed" && t.userId === args.userId && cookieConfere(t, args.cookies) && t.assets?.[0]?.id === args.assetId) {
-    return { ok: true, projectId: t.projectId, ativo: t.assets[0], idempotente: true };
+    const gravada = await store.buscarConexao(t.projectId, t.provider, t.capability);
+    if (gravada?.externalAssetId === args.assetId) return { ok: true, projectId: t.projectId, ativo: t.assets[0], idempotente: true };
+    throw new ErroConexao("conflito", "Este projeto está ligado a outra conta agora. Atualize a página e confira.");
   }
 
   const tentativa = await tentativaDoNavegador(store, args.userId, args.attemptId, args.cookies, agora);
@@ -358,8 +367,17 @@ export async function confirmarAtivo(args: {
   // Concluir antes de gravar: entre duas confirmações simultâneas, só uma passa daqui.
   if (!(await store.concluirTentativa(tentativa.id, new Date(agora), ativo))) {
     // Clique duplo: a outra confirmação desta mesma tentativa escolheu a mesma conta.
+    // Clique duplo: espera a outra confirmação gravar e só responde "ok" se o projeto ficou nesta conta.
     const depois = await store.buscarTentativa(tentativa.id).catch(() => null);
-    if (depois?.status === "completed" && depois.assets?.[0]?.id === ativo.id) return { ok: true, projectId: tentativa.projectId, ativo, idempotente: true };
+    if (depois?.status === "completed" && depois.assets?.[0]?.id === ativo.id) {
+      for (let i = 0; i < 20; i++) {
+        const c = await store.buscarConexao(tentativa.projectId, tentativa.provider, tentativa.capability);
+        if (c?.externalAssetId === ativo.id) return { ok: true, projectId: tentativa.projectId, ativo, idempotente: true };
+        if (c) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new ErroConexao("conflito", "Este projeto está ligado a outra conta agora. Atualize a página e confira.");
+    }
     throw new ErroConexao("ja_usada", "Esta autorização já foi usada. Clique em conectar de novo.");
   }
 

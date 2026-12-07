@@ -230,6 +230,7 @@ Para ligar (Michel):
 | Rodada | Fase | Bloqueantes | Riscos | Resultado |
 |---|---|---|---|---|
 | 1 | diff | 1 | 7 | Corrigidos: o bloqueante e os riscos 3 a 8 e 10 (parcial). Ficaram em aberto os riscos 2 e 9, descritos abaixo. |
+| 2 | diff | 1 | 3 | Bloqueante novo, criado pela correção da corrida (a aba perdedora recebia "conectada"), corrigido com teste que falha sem a correção. Também corrigidos: conflito no retorno automático, criador manual bloqueado em projeto com conexão, paginação das Páginas, falha por conta em allPlatformCampaigns, testes de fonte para as travas do início/retorno/MCP. Não houve rodada 3 (limite de 2): estas correções finais não passaram por revisor sem histórico. |
 
 Corrigido na rodada 1:
 - BLOQUEANTE: a tela de publicação lia o token antigo no navegador para Páginas, WhatsApp da Página e preview. Agora isso é feito no servidor (`connections.paginasMetaDaCampanha`, `whatsappDaPagina`, `previewDoAnuncio`) com o token da campanha. O MCP `list_meta_pages` aceita `campaignId`. O teste de fonte também varre `client/src`.

@@ -94,3 +94,17 @@ test("cliente: nenhuma tela usa no navegador o token Meta de integrations.list",
   }
   assert.deepEqual(violacoes, [], `Token Meta lido no navegador:\n${violacoes.join("\n")}`);
 });
+
+test("travas do início, do retorno e dos consumidores por projeto continuam no código", () => {
+  const rotas = readFileSync(join(RAIZ, "connections/rotas.ts"), "utf8");
+  assert.match(rotas, /sec-fetch-site[\s\S]{0,80}cross-site/, "início recusa cross-site");
+  assert.match(rotas, /retorno\.host !== host[\s\S]{0,200}res\.redirect\(`\$\{retorno\.origin\}/, "início vai para o host do retorno antes do cookie");
+  assert.match(rotas, /tipo === "concluida"[\s\S]{0,600}conferirPaginaDoProjeto/, "retorno automático confere a Página");
+  const mcp = readFileSync(join(RAIZ, "mcpServer.ts"), "utf8");
+  assert.match(mcp, /"list_meta_pages"[\s\S]{0,900}resolverIntegracaoMeta\(\{ userId, campaignId/, "list_meta_pages usa a campanha");
+  const router = readFileSync(join(RAIZ, "_core/router.ts"), "utf8");
+  const bloco = router.slice(router.indexOf("allPlatformCampaigns: protectedProcedure"), router.indexOf("allPlatformCampaigns: protectedProcedure") + 6000);
+  assert.match(bloco, /integracaoDoProjeto\(c\.projectId\)/, "allPlatformCampaigns resolve por projeto");
+  const resolver = readFileSync(join(RAIZ, "connections/resolver.ts"), "utf8");
+  assert.match(resolver, /if \(!pool\) throw new Error/, "sem banco o resolvedor fecha");
+});

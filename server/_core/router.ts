@@ -14546,14 +14546,18 @@ const mediaBudgetRouter = router({
           if (grupos.size > 0) {
             const metaRows: any[] = [];
             for (const g of grupos.values()) {
-              // Busca insights apenas das campanhas MECPro
-              const filterParam = encodeURIComponent(JSON.stringify([{ field: "campaign.id", operator: "IN", value: g.ids }]));
-              const insRes = await fetch(
-                `https://graph.facebook.com/v19.0/${g.act}/insights?fields=campaign_id,campaign_name,impressions,clicks,spend,ctr,cpc,actions&time_range={"since":"${since}","until":"${today()}"}&level=campaign&filtering=${filterParam}&limit=200&access_token=${g.token}`,
-                { signal: AbortSignal.timeout(15000) }
-              );
-              const insData: any = await insRes.json();
-              metaRows.push(...(insData.data || []));
+              // Uma conta com problema não apaga as outras.
+              try {
+                // Busca insights apenas das campanhas MECPro
+                const filterParam = encodeURIComponent(JSON.stringify([{ field: "campaign.id", operator: "IN", value: g.ids }]));
+                const insRes = await fetch(
+                  `https://graph.facebook.com/v19.0/${g.act}/insights?fields=campaign_id,campaign_name,impressions,clicks,spend,ctr,cpc,actions&time_range={"since":"${since}","until":"${today()}"}&level=campaign&filtering=${filterParam}&limit=200&access_token=${g.token}`,
+                  { signal: AbortSignal.timeout(15000) }
+                );
+                const insData: any = await insRes.json();
+                if (insData?.error) errors.push(`Meta (${g.act}): ${insData.error.message}`);
+                metaRows.push(...(insData.data || []));
+              } catch (e: any) { errors.push(`Meta (${g.act}): ${e.message}`); }
             }
 
             // Para campanhas sem dados no período, inclui mesmo assim com spend=0

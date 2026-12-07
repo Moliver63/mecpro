@@ -193,6 +193,9 @@ export default function FacebookCampaignCreator() {
   // conexoes:legado-permitido — criador manual: o usuário vê e edita conta e token no passo 1 e publica
   // direto do navegador. É o caminho "app próprio"; não usa a conexão por autorização do projeto.
   const metaInteg = (integrations as any[]).find((i: any) => i.provider === "meta");
+  // Projeto com conexão por autorização ativa: este criador publicaria na conta antiga. Bloqueia e avisa.
+  const { data: conexoesDoProjeto } = (trpc as any).connections?.status?.useQuery?.({ projectId: projectIdNumber }, { enabled: !!projectIdNumber, retry: false }) ?? { data: null };
+  const contaDoProjeto = (conexoesDoProjeto?.conexoes ?? []).find((c: any) => c.provider === "meta");
 
   // Páginas do Facebook
   const [pages, setPages] = useState<{ id: string; name: string }[]>([]);
@@ -355,6 +358,10 @@ export default function FacebookCampaignCreator() {
 
   // ── Publish ──
   async function handlePublish() {
+    if (contaDoProjeto) {
+      toast.error("Este projeto está ligado a uma conta Meta por autorização. Publique pela tela da campanha, que usa essa conta.");
+      return;
+    }
     if (!account.accessToken || !account.adAccountId) {
       toast.error("Configure a conta Meta em Integrações primeiro.");
       return;
@@ -1115,6 +1122,11 @@ export default function FacebookCampaignCreator() {
 
   return (
     <Layout>
+      {contaDoProjeto && (
+        <div style={{ marginBottom: 16, padding: "12px 14px", borderRadius: 10, background: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", fontSize: 13, lineHeight: 1.5 }}>
+          Este projeto usa a conta de anúncios <strong>{contaDoProjeto.ativoNome || contaDoProjeto.ativoId}</strong>, ligada por autorização. O criador manual publica com a conta de Configurações, então está bloqueado aqui. Publique pela tela da campanha.
+        </div>
+      )}
       {/* Header */}
       <div style={{ marginBottom: 24 }}>
         <button className="btn btn-sm btn-ghost" onClick={() => setLocation(projectId ? `/projects/${projectId}/campaign` : "/meta-campaigns")} style={{ paddingLeft: 0, marginBottom: 8 }}>

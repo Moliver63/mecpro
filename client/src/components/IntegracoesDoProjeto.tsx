@@ -26,6 +26,7 @@ const MENSAGEM_DE_ERRO: Record<string, string> = {
   troca: "A Meta não confirmou a autorização. Tente de novo em instantes.",
   ativos: "Não consegui listar suas contas de anúncios na Meta. Tente de novo em instantes.",
   projeto: "Projeto não encontrado.",
+  conflito: "Este projeto acabou de ser ligado a outra conta em outra janela. Confira abaixo qual conta ficou.",
 };
 
 function lerRetorno(): { conexao: string | null; erro: string | null; paginaLimpa: boolean } {
