@@ -28,7 +28,10 @@ export default function Login() {
   // Verificar erro OAuth na URL
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
-    if (p.get("error") === "oauth_failed") setError("Falha na autenticação com Google. Tente novamente.");
+    if (p.get("error") === "oauth_failed") setError("Falha na autenticação. Tente novamente.");
+    if (p.get("error") === "facebook_negado") setError("Você cancelou o login com Facebook.");
+    if (p.get("error") === "facebook_sem_email") setError("O Facebook não informou seu e-mail. Entre com e-mail e senha ou com Google.");
+    if (p.get("error") === "facebook_email_existente") setError("Já existe uma conta com o e-mail do seu Facebook. Entre pelo método que você usou ao criar a conta.");
   }, []);
 
   const login = trpc.auth.login.useMutation({
@@ -68,6 +71,9 @@ export default function Login() {
   const googleHref = redirectParam
     ? `/api/auth/google?redirect=${encodeURIComponent(redirectParam)}`
     : "/api/auth/google";
+  const facebookHref = redirectParam
+    ? `/api/auth/facebook?redirect=${encodeURIComponent(redirectParam)}`
+    : "/api/auth/facebook";
 
   return (
     <div style={{ minHeight:"100vh", background:"var(--off)", display:"flex", flexDirection:"column" }}>
@@ -119,6 +125,13 @@ export default function Login() {
                 <path fill="#EA4335" d="M24 9.5c3.4 0 6.5 1.2 8.9 3.5l6.6-6.6C35.9 2.5 30.4 0 24 0 14.7 0 6.5 5.4 2.6 13l8.2 6.2C12.7 13.6 17.9 9.5 24 9.5z"/>
               </svg>
               Continuar com Google
+            </a>
+
+            {/* Facebook OAuth */}
+            <a href={facebookHref}
+              style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:10, padding:"11px 20px", background:"#1877F2", border:"1.5px solid #1877F2", borderRadius:10, textDecoration:"none", fontSize:14, fontWeight:500, color:"white", marginBottom:20 }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="white" aria-hidden="true"><path d="M24 12.07C24 5.4 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.05V9.41c0-3.02 1.79-4.7 4.53-4.7 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.96.93-1.96 1.89v2.26h3.33l-.53 3.49h-2.8V24C19.61 23.1 24 18.1 24 12.07z"/></svg>
+              Continuar com Facebook
             </a>
 
             <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:20 }}>

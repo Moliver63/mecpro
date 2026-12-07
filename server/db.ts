@@ -123,6 +123,27 @@ export async function findOrCreateUserByProvider(profile: { openId: string; emai
   return getUserById(r[0].id);
 }
 
+// ── Login com Facebook: sem vincular por e-mail a conta existente (ver facebookLogin.ts) ──
+export async function getUserByOpenId(openId: string) {
+  const db = await getDb(); if (!db) return null;
+  const r = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
+  return r[0] ?? null;
+}
+export async function getUserByEmailInsensitive(email: string) {
+  const db = await getDb(); if (!db) return null;
+  const r = await db.select().from(users).where(sql`lower(${users.email}) = ${String(email).toLowerCase()}`).limit(1);
+  return r[0] ?? null;
+}
+export async function touchUserSignIn(userId: number) {
+  const db = await getDb(); if (!db) return;
+  await db.update(users).set({ lastSignedIn: new Date() }).where(eq(users.id, userId));
+}
+export async function createUserFromProvider(p: { openId: string; email: string; name?: string; loginMethod: string }) {
+  const db = await getDb(); if (!db) throw new Error("DB unavailable");
+  const r = await db.insert(users).values({ openId: p.openId, email: p.email, name: p.name, loginMethod: p.loginMethod, emailVerified: 0 }).returning({ id: users.id });
+  return { id: r[0].id };
+}
+
 // ============ PROJECTS ============
 export async function getProjectsByUserId(userId: number) {
   const db = await getDb(); if (!db) return [];
