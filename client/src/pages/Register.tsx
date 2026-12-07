@@ -115,6 +115,11 @@ export default function Register() {
               Cadastrar com Google
             </a>
 
+            <a href={`${(import.meta as any).env.PROD ? "" : ((import.meta as any).env.VITE_API_URL || "http://localhost:5000")}/api/auth/facebook`}
+              style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:10, padding:"11px 20px", background:"#1877F2", border:"1.5px solid #1877F2", borderRadius:10, textDecoration:"none", fontSize:14, fontWeight:500, color:"white", marginTop:12, marginBottom:20 }}>
+              Cadastrar com Facebook
+            </a>
+
             <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:20 }}>
               <div style={{ flex:1, height:1, background:"var(--border)" }} />
               <span style={{ fontSize:12, color:"var(--muted)" }}>ou com e-mail</span>

@@ -1330,6 +1330,10 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
   log.warn('server', '⚠️ Google OAuth não configurado — variáveis ausentes');
 }
 
+// ─── Login com Facebook ───────────────────────────────────
+import('../facebookLoginRoutes.js').then(({ registrarLoginFacebook }) => registrarLoginFacebook(app, { db, log }))
+  .catch((e) => log.warn('server', 'Login Facebook não registrado: ' + e?.message));
+
 // ─── Meta upload media ────────────────────────────────────
 // ── Upload multipart (imagem + vídeo) — sem limite de base64 ──────────────
 // Multer sem limite de tamanho — arquivos ficam em memória temporariamente
