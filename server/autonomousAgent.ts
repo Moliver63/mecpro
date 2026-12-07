@@ -13,6 +13,7 @@
  * Fallback:      Gemini (gemini())
  */
 
+import { resolverIntegracaoMeta } from "./connections/resolver";
 import log from "./_core/logger";
 import { totalDoPeriodoDaCampanha } from "../shared/adSetBudgetPlan";
 import * as db from "./db";
@@ -117,7 +118,7 @@ async function fetchCampaignMetrics(
 
   if (campaign.platform === "meta" || campaign.platform === "both") {
     try {
-      const integration = await db.getApiIntegration(userId, "meta");
+      const integration = await resolverIntegracaoMeta({ userId, campaignId: campaign?.id, projectId: campaign?.projectId });
       const token     = (integration as any)?.accessToken;
       const accountId = (integration as any)?.adAccountId;
 
@@ -230,7 +231,7 @@ async function executePauseCampaign(campaign: any, userId: number): Promise<bool
     return false;
   }
   try {
-    const integration = await db.getApiIntegration(userId, "meta");
+    const integration = await resolverIntegracaoMeta({ userId, campaignId: campaign?.id, projectId: campaign?.projectId });
     const token = (integration as any)?.accessToken;
     if (!token) return false;
 
@@ -265,7 +266,7 @@ async function executeAdjustBudget(
     return false;
   }
   try {
-    const integration = await db.getApiIntegration(userId, "meta");
+    const integration = await resolverIntegracaoMeta({ userId, campaignId: campaign?.id, projectId: campaign?.projectId });
     const token = (integration as any)?.accessToken;
     if (!token) return false;
 

@@ -4,6 +4,7 @@ import { useLocation, useParams } from "wouter";
 import { calcCampaignScore } from "@/lib/campaignScore";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
+import IntegracoesDoProjeto from "@/components/IntegracoesDoProjeto";
 
 const MODULES = [
   { key: "client",      num: 1, title: "Perfil do Cliente",       icon: "👤", desc: "Dados estratégicos do cliente",      path: "client" },
@@ -175,6 +176,8 @@ export default function ProjectDetail() {
           );
         })}
       </div>
+
+      <IntegracoesDoProjeto projectId={id} />
     </Layout>
   );
 }

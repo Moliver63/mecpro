@@ -1217,6 +1217,13 @@ export async function runMigrations(): Promise<void> {
     } catch (err: any) {
       console.warn('[migrations] google_project_accounts skipped:', err?.message);
     }
+    // ── Conectar por autorizacao: tentativas de uso unico e conexao por projeto (aditiva) ──
+    try {
+      const { CONNECTIONS_SQL } = await import('../connections/sql');
+      await pool.query(CONNECTIONS_SQL);
+    } catch (err: any) {
+      console.warn('[migrations] connection_attempts/project_connections skipped:', err?.message);
+    }
     // ── Programa de parceiros (comissao sobre mensalidade) — aditiva, nao derruba o boot ──
     try {
       const { AFFILIATES_MIGRATION } = await import('../affiliates');

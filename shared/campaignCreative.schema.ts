@@ -356,15 +356,24 @@ export const setFeaturedPhotoInputSchema = z.object({
   creativeIndex: z.number().int().min(0),
 });
 
+// campaignId/projectId opcionais: a mídia sobe na conta de anúncios da conexão do PROJETO da campanha
+// (conexão por autorização). Sem eles, vai para a conexão do usuário, como antes.
+const contextoDoUpload = {
+  campaignId: z.number().int().positive().optional(),
+  projectId: z.number().int().positive().optional(),
+};
+
 export const uploadImageToMetaInputSchema = z.object({
   imageBase64: nonEmptyString,
   fileName: z.string().trim().min(1).default("ad_image.jpg"),
+  ...contextoDoUpload,
 });
 
 export const uploadVideoToMetaInputSchema = z.object({
   videoBase64: nonEmptyString,
   fileName: z.string().trim().min(1).default("ad_video.mp4"),
   mimeType: z.string().trim().min(1).default("video/mp4"),
+  ...contextoDoUpload,
 });
 
 export const publishToMetaInputSchema = z.object({

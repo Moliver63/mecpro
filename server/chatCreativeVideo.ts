@@ -72,7 +72,7 @@ export interface DepsVideoChat extends DepsContaMeta {
   videoDoUsuarioPersistido?(userId: number, url: string): Promise<boolean>;
   baixar(url: string): Promise<{ ok: true; buffer: Buffer; contentType: string } | { ok: false; erro: string }>;
   /** integrations.uploadVideoToMeta */
-  enviarParaMeta(userId: number, input: { videoBase64: string; fileName: string; mimeType: string }): Promise<{ videoId: string }>;
+  enviarParaMeta(userId: number, input: { videoBase64: string; fileName: string; mimeType: string; campaignId?: number }): Promise<{ videoId: string }>;
   /** campaigns.updateCreativeImage */
   gravarNoCriativo(userId: number, input: { campaignId: number; creativeIndex: number; format: FormatoVideo; videoId: string; videoThumbnailUrl?: string }): Promise<unknown>;
 }
@@ -131,6 +131,7 @@ export async function anexarVideoAoCriativo(userId: number, args: Record<string,
       videoBase64: baixado.buffer.toString("base64"),
       fileName: `chat-video-${campaignId}-${creativeIndex}-${format}.${EXT_POR_MIME[mime]}`,
       mimeType: mime,
+      campaignId: Number(campaignId),
     });
     videoId = String(enviado?.videoId || "");
   } catch (e: any) {

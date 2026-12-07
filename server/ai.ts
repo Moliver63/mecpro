@@ -1,3 +1,4 @@
+import { resolverIntegracaoMeta } from "./connections/resolver";
 import "dotenv/config";
 import crypto from "crypto";
 import { log } from "./logger";
@@ -4565,7 +4566,7 @@ async function _analyzeCompetitorImpl(competitorId: number, projectId: number, f
   // ── Busca token Meta do usuário dono do projeto (multi-tenant) ────────────
   const project          = await db.getProjectById(projectId);
   const userId           = (project as any)?.userId;
-  const metaIntegration  = userId ? await db.getApiIntegration(userId, "meta") : null;
+  const metaIntegration  = userId ? await resolverIntegracaoMeta({ userId, projectId }) : null;
   const userMetaToken    = (metaIntegration as any)?.accessToken  || process.env.META_ACCESS_TOKEN || undefined;
   const tokenExpiresAt   = (metaIntegration as any)?.tokenExpiresAt;
 
@@ -6960,7 +6961,7 @@ INSTRUÇÃO: quando relevante para o nicho, adapte hooks e copies ao contexto te
   // Busca integração Meta do usuário dono do projeto — multi-tenant
   const project        = await db.getProjectById(input.projectId);
   const userId         = (project as any)?.userId;
-  const metaIntegration = userId ? await db.getApiIntegration(userId, "meta") : null;
+  const metaIntegration = userId ? await resolverIntegracaoMeta({ userId, projectId: input.projectId }) : null;
   const userMetaToken     = (metaIntegration as any)?.accessToken  || undefined;
   const userMetaAccountId = (metaIntegration as any)?.adAccountId  || undefined;
 

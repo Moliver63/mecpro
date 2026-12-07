@@ -23,6 +23,7 @@
  *
  * Tudo que fala com o banco ou com a Meta entra por `deps`, para teste.
  */
+import { resolverIntegracaoMeta } from "./connections/resolver";
 import { createHash } from "node:crypto";
 import { minimoDaContaEmUnidadePrincipal } from "../shared/metaBudgetRules";
 
@@ -44,9 +45,13 @@ export interface DepsContaMeta {
   updateCampaignField(id: number, field: "aiResponse", value: string): Promise<unknown>;
   /** Contas que a Meta lista para o token do usuario (ja filtradas e normalizadas). */
   /** `completa: false` = a consulta de portfolios falhou; a lista pode estar faltando contas. */
-  listarContas(userId: number): Promise<{ ok: true; contas: ContaMeta[]; completa?: boolean } | { ok: false; erro: string }>;
-  /** adAccountId salvo na conexao Meta (digitos), ou null. */
-  contaDaConexao(userId: number): Promise<string | null>;
+  /**
+   * Com `projectId` de um projeto que tem conexao por autorizacao, a lista e SO a conta ligada ao projeto
+   * (a troca de conta desse projeto e feita reautorizando no painel, nunca pelo chat).
+   */
+  listarContas(userId: number, projectId?: number | null): Promise<{ ok: true; contas: ContaMeta[]; completa?: boolean } | { ok: false; erro: string }>;
+  /** adAccountId da conexao Meta usada para o projeto (digitos), ou null. */
+  contaDaConexao(userId: number, projectId?: number | null): Promise<string | null>;
   /** Troca a conta da conexao (revalida o acesso na Meta). */
   selecionarNaConexao(userId: number, adAccountId: string): Promise<void>;
   /** Rascunhos (nao publicados) do usuario com conta confirmada igual a `contaId`, fora `exceto`. Para avisar antes de trocar a conexao. */
@@ -136,9 +141,9 @@ async function gravarNoRascunho(campaignId: number, conta: ContaMeta, deps: Deps
   await deps.updateCampaignField(campaignId, "aiResponse", JSON.stringify(resposta));
 }
 
-async function aplicar(userId: number, campaignId: number, conta: ContaMeta, deps: DepsContaMeta): Promise<{ mudouConexao: boolean }> {
+async function aplicar(userId: number, campaignId: number, conta: ContaMeta, deps: DepsContaMeta, projectId?: number | null): Promise<{ mudouConexao: boolean }> {
   // So e chamada depois da frase de confirmacao desta campanha.
-  const atual = await deps.contaDaConexao(userId);
+  const atual = await deps.contaDaConexao(userId, projectId);
   let mudouConexao = false;
   if (atual !== conta.id) {
     await deps.selecionarNaConexao(userId, conta.id);
@@ -167,13 +172,13 @@ export async function selecionarContaMeta(userId: number, args: Record<string, u
     return { ok: false, erro: "Esta campanha ja foi publicada (ou esta sendo publicada) na Meta; a conta dela nao pode ser trocada por aqui. Nada foi alterado." };
   }
 
-  const lista = await deps.listarContas(userId);
+  const lista = await deps.listarContas(userId, campaign.projectId);
   if (lista.ok === false) return { ok: false, erro: lista.erro };
   const contas = lista.contas;
   if (!contas.length) {
     return { ok: false, erro: "A Meta nao listou nenhuma conta de anuncios para esta conexao. Conecte ou reconecte a Meta em Configuracoes. Nada foi alterado." };
   }
-  const atual = await deps.contaDaConexao(userId);
+  const atual = await deps.contaDaConexao(userId, campaign.projectId);
   const doRascunho = contaDoRascunho(campaign)?.id ?? null;
 
   const pedido = args.adAccountId === undefined || args.adAccountId === null || args.adAccountId === "" ? null : digitosDaConta(args.adAccountId);
@@ -232,7 +237,7 @@ export async function selecionarContaMeta(userId: number, args: Record<string, u
 
   try {
     const anterior = contaDoRascunho(campaign)?.id ?? null;
-    const { mudouConexao } = await aplicar(userId, Number(campaign.id), alvo, deps);
+    const { mudouConexao } = await aplicar(userId, Number(campaign.id), alvo, deps, campaign.projectId);
     const temVideoOuHash = /"(feed|story|square)(VideoId|ImageHash)"\s*:\s*"[^"]+"/.test(String(campaign.creatives || ""));
     return {
       ok: true, campaignId: campaign.id, conta: { adAccountId: alvo.id, nome: alvo.nome, moeda: alvo.moeda }, mudouConexao,
@@ -319,7 +324,7 @@ export async function aplicarContaDaSessaoAoRascunho(
     const resolvido = await campanhaDoUsuario(userId, campaignId, deps);
     if ("erro" in resolvido) return { status: "falhou", erro: resolvido.erro };
     if (campanhaJaPublicada(resolvido.campaign)) return { status: "falhou", erro: "A campanha ja foi publicada; a conta nao foi alterada." };
-    const lista = await deps.listarContas(userId);
+    const lista = await deps.listarContas(userId, resolvido.campaign.projectId);
     if (lista.ok === false) return { status: "falhou", erro: lista.erro };
     const alvo = lista.contas.find((c) => c.id === escolhida.id);
     if (!alvo || !alvo.ativa) {
@@ -327,7 +332,7 @@ export async function aplicarContaDaSessaoAoRascunho(
       return { status: "falhou", erro: `A conta "${escolhida.nome}" nao esta mais autorizada ou ativa na Meta. Escolha a conta de novo.` };
     }
     await gravarNoRascunho(campaignId, alvo, deps, false);
-    const atual = await deps.contaDaConexao(userId);
+    const atual = await deps.contaDaConexao(userId, resolvido.campaign.projectId);
     return { status: "sugerida", nome: alvo.nome, frase: fraseDaEscolha(userId, campaignId, alvo.id), conexaoAtual: atual === alvo.id };
   } catch (e: any) {
     return { status: "falhou", erro: String(e?.message || "erro desconhecido").slice(0, 160) };
@@ -343,11 +348,11 @@ export async function exigirContaDoRascunho(userId: number, campaign: any, deps:
   { ok: true; conta: { adAccountId: string; nome: string; moeda: string | null }; campaign: any }
   | { ok: false; erro: string; acao: "selecionar_conta_meta" | "conectar_meta"; contas?: ReturnType<typeof resumoDaConta>[] }
 > {
-  const lista = await deps.listarContas(userId);
+  const lista = await deps.listarContas(userId, campaign?.projectId);
   if (lista.ok === false) return { ok: false, erro: `${lista.erro} Nada foi alterado.`, acao: "conectar_meta" };
   const contas = lista.contas;
   if (!contas.length) return { ok: false, erro: "A Meta nao listou nenhuma conta de anuncios para esta conexao. Nada foi alterado.", acao: "conectar_meta" };
-  const atual = await deps.contaDaConexao(userId);
+  const atual = await deps.contaDaConexao(userId, campaign?.projectId);
   const escolhida = contaDoRascunho(campaign);
 
   if (!escolhida) {
@@ -404,13 +409,31 @@ export async function depsContaMetaPadrao(db: any, injected?: any): Promise<Deps
     getCampaignById: (id) => db.getCampaignById(id),
     getProjectsByUserId: (userId) => db.getProjectsByUserId(userId),
     updateCampaignField: (id, field, value) => db.updateCampaignField(id, field, value),
-    contaDaConexao: async (userId) => {
-      const integ: any = await db.getApiIntegration(userId, "meta");
+    contaDaConexao: async (userId, projectId) => {
+      const integ: any = await resolverIntegracaoMeta({ userId, projectId });
       return digitosDaConta(integ?.adAccountId) || null;
     },
-    listarContas: async (userId) => {
-      const integ: any = await db.getApiIntegration(userId, "meta");
+    listarContas: async (userId, projectId) => {
+      const integ: any = await resolverIntegracaoMeta({ userId, projectId });
       if (!integ?.accessToken) return { ok: false, erro: "Conta Meta nao conectada. Conecte em Configuracoes → Meta Ads." };
+      if (integ.origemConexao === "projeto") {
+        // Projeto com conexao por autorizacao: a conta e a do projeto e so ela.
+        const id = digitosDaConta(integ.adAccountId);
+        try {
+          const res = await fetch(
+            `https://graph.facebook.com/v20.0/act_${id}?fields=id,name,account_status,currency,min_daily_budget&access_token=${integ.accessToken}`,
+            { signal: AbortSignal.timeout(8000) },
+          );
+          const a: any = await res.json();
+          if (a?.error) {
+            if (a.error.code === 190) return { ok: false, erro: "A autorizacao Meta deste projeto expirou. Reconecte em Integracoes do projeto." };
+            return { ok: false, erro: "A Meta recusou a consulta da conta de anuncios deste projeto." };
+          }
+          return { ok: true, contas: normalizarContasMeta([{ ...a, id: `act_${id}` }], []), completa: true };
+        } catch {
+          return { ok: false, erro: "Nao consegui consultar a conta de anuncios deste projeto na Meta." };
+        }
+      }
       let direto: any[] = [];
       try {
         const res = await fetch(

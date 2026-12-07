@@ -149,6 +149,7 @@ import { encerrarSessao } from '../authSession';
 import express, { type Request, Response, NextFunction } from 'express';
 import cookieParser from 'cookie-parser';
 import { registrarLoginFacebook } from '../facebookLoginRoutes.js';
+import { registrarRotasDeConexao } from '../connections/rotas.js';
 import { createExpressMiddleware } from '@trpc/server/adapters/express';
 import publicApiRouter from '../publicApi';
 import oauthRouter from '../oauthServer';
@@ -624,6 +625,7 @@ app.get('/api/diag/meta', async (req, res) => {
     if (!pool) return res.json({ error: 'DB unavailable' });
 
     // Busca todas as integrações Meta ativas
+    // conexoes:legado-permitido — diagnóstico de admin das conexões antigas (api_integrations), não opera campanha.
     const result = await pool.query(`
       SELECT u.id, u.email, u.name,
              i."accessToken", i."adAccountId", i."appId",
@@ -1341,6 +1343,8 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
 // ─── Login com Facebook ───────────────────────────────────
 // Registro síncrono: tem de vir antes do catch-all do site (no fim do arquivo), senão o site responde no lugar da rota.
 registrarLoginFacebook(app, { db, log });
+// Conectar por autorização (spec 2026-12-07, PR B): início e retorno no servidor, com cookie por tentativa.
+registrarRotasDeConexao(app);
 
 // ─── Meta upload media ────────────────────────────────────
 // ── Upload multipart (imagem + vídeo) — sem limite de base64 ──────────────
@@ -1363,8 +1367,11 @@ app.post('/api/meta/upload-image', upload.single('file'), async (req: Request, r
     if (!payload) return res.status(401).json({ error: 'Token inválido' });
 
     const userId = (payload as any).userId as number;
-    const { getApiIntegration } = await import('../db.js');
-    const integration = await getApiIntegration(userId, 'meta') as any;
+    // ?campaignId= (opcional): a mídia sobe na conta da conexão do projeto da campanha. O resolvedor só
+    // usa a conexão do projeto se o usuário for o dono; senão, a conexão do próprio usuário, como antes.
+    const { resolverIntegracaoMeta } = await import('../connections/resolver.js');
+    const campanhaDoUpload = Number(req.query.campaignId);
+    const integration = await resolverIntegracaoMeta({ userId, campaignId: Number.isSafeInteger(campanhaDoUpload) && campanhaDoUpload > 0 ? campanhaDoUpload : null }) as any;
     if (!integration?.accessToken) return res.status(400).json({ error: 'Meta não conectado' });
 
     const metaToken = integration.accessToken;
@@ -1416,8 +1423,11 @@ app.post('/api/meta/upload-video', upload.single('file'), async (req: Request, r
     if (!payload) return res.status(401).json({ error: 'Token inválido' });
 
     const userId = (payload as any).userId as number;
-    const { getApiIntegration } = await import('../db.js');
-    const integration = await getApiIntegration(userId, 'meta') as any;
+    // ?campaignId= (opcional): a mídia sobe na conta da conexão do projeto da campanha. O resolvedor só
+    // usa a conexão do projeto se o usuário for o dono; senão, a conexão do próprio usuário, como antes.
+    const { resolverIntegracaoMeta } = await import('../connections/resolver.js');
+    const campanhaDoUpload = Number(req.query.campaignId);
+    const integration = await resolverIntegracaoMeta({ userId, campaignId: Number.isSafeInteger(campanhaDoUpload) && campanhaDoUpload > 0 ? campanhaDoUpload : null }) as any;
     if (!integration?.accessToken) return res.status(400).json({ error: 'Meta não conectado' });
 
     const metaToken = integration.accessToken;
@@ -2162,6 +2172,7 @@ async function main() {
       const sevenDaysFromNow = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
       // Busca integrações Meta com appId + appSecret + token expirando em 7 dias
+      // conexoes:legado-permitido — manutenção dos próprios tokens antigos; conexões de projeto não passam aqui.
       const expiring = await drz.select().from(apiIntegrations).where(
         and(
           eq(apiIntegrations.provider, 'meta'),
@@ -2329,7 +2340,7 @@ async function main() {
       // não notificadas, porque também precisamos detectar quem VOLTOU a
       // ficar ativo (pra resetar o debounce e poder alertar de novo no futuro)
       const camps = await pool.query(`
-        SELECT c.id, c."metaCampaignId", c.name, c."pauseNotifiedAt", p."userId"
+        SELECT c.id, c."metaCampaignId", c.name, c."pauseNotifiedAt", p."userId", c."projectId"
         FROM campaigns c
         JOIN projects p ON p.id = c."projectId"
         WHERE c."metaCampaignId" IS NOT NULL
@@ -2346,9 +2357,9 @@ async function main() {
       for (const [userIdStr, userCamps] of Object.entries(byUser)) {
         const userId = Number(userIdStr);
         try {
-          const metaInt = await db.getApiIntegration(userId, "meta").catch(() => null);
-          if (!metaInt || !(metaInt as any).accessToken) continue;
-          const token = (metaInt as any).accessToken as string;
+          // Token por campanha: conexão do projeto dela, senão a do usuário (resolvedor único).
+          const { criarResolvedorMetaPorProjeto } = await import('../connections/resolver.js');
+          const integracaoDoProjeto = criarResolvedorMetaPorProjeto(userId);
 
           const newlyPaused: { name: string; status: string }[] = [];
           const backToActiveIds: number[] = [];
@@ -2356,6 +2367,8 @@ async function main() {
 
           for (const camp of userCamps) {
             try {
+              const token = ((await integracaoDoProjeto(camp.projectId)) as any)?.accessToken as string | undefined;
+              if (!token) continue;
               const res = await fetch(
                 `https://graph.facebook.com/v21.0/${camp.metaCampaignId}?fields=effective_status&access_token=${token}`,
                 { signal: AbortSignal.timeout(8000) }
@@ -2445,6 +2458,20 @@ async function main() {
   refreshExpiringMetaTokens();
   setInterval(refreshExpiringMetaTokens, 6 * 60 * 60 * 1000);
 
+  // Conexões por autorização: tentativas vencidas perdem o token cifrado; registros somem depois de 1 dia.
+  const limparTentativasDeConexao = async () => {
+    try {
+      const { getPool } = await import('../db.js');
+      const { CONNECTIONS_LIMPEZA_SQL } = await import('../connections/sql.js');
+      const pool = await getPool();
+      if (pool) await pool.query(CONNECTIONS_LIMPEZA_SQL);
+    } catch (e: any) {
+      if (e?.code !== '42P01') log.warn('conexoes', 'limpeza de tentativas falhou', { erro: String(e?.message || e).slice(0, 200) });
+    }
+  };
+  limparTentativasDeConexao();
+  setInterval(limparTentativasDeConexao, 60 * 60 * 1000);
+
   // ── Cron: Sincroniza métricas reais do Meta → fecha loop de aprendizado ML ──
   // Roda a cada 24h para todos os usuários com campanhas publicadas e token ativo
   async function autoSyncMLMetrics() {
@@ -2474,9 +2501,9 @@ async function main() {
       let metricasCampanhasComFalha = 0;
       for (const u of users.rows) {
         try {
-          const metaInt = await db.getApiIntegration(u.userId, "meta").catch(() => null);
-          if (!metaInt || !(metaInt as any).accessToken) continue;
-          const token = (metaInt as any).accessToken as string;
+          // Token por campanha: conexão do projeto dela, senão a do usuário (resolvedor único).
+          const { criarResolvedorMetaPorProjeto } = await import('../connections/resolver.js');
+          const integracaoDoProjeto = criarResolvedorMetaPorProjeto(Number(u.userId));
 
           // Campanahs publicadas deste usuário
           const camps = await pool.query(`
@@ -2492,6 +2519,8 @@ async function main() {
           const today = new Date().toISOString().split("T")[0];
 
           for (const camp of camps.rows) {
+            const token = ((await integracaoDoProjeto(camp.projectId)) as any)?.accessToken as string | undefined;
+            if (!token) continue; // sem conexão Meta para este projeto: igual a antes (usuário sem token era pulado)
             try {
               const res = await fetch(
                 `https://graph.facebook.com/v21.0/${camp.metaCampaignId}/insights` +

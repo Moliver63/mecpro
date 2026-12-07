@@ -11,6 +11,7 @@
  *   5. Garantir que nenhum usuário gaste mais do que tem
  */
 
+import { criarResolvedorMetaPorProjeto } from "./connections/resolver";
 import { Pool } from "pg";
 import { log } from "./logger.js";
 
@@ -247,7 +248,7 @@ export async function runFinancialEngine(pool: Pool, deps: {
       // 2. Busca campanhas publicadas do usuário
       const campsRes = await pool.query(`
         SELECT c."metaCampaignId", c."googleCampaignId", c."tiktokCampaignId",
-               c."metaAdSetId", c.name
+               c."metaAdSetId", c.name, c."projectId"
         FROM campaigns c
         JOIN projects p ON p.id = c."projectId"
         WHERE p."userId" = $1
@@ -262,11 +263,28 @@ export async function runFinancialEngine(pool: Pool, deps: {
       const allSpends: CampaignSpend[] = [];
 
       // 3. Busca gastos de hoje por plataforma
-      const metaInt = await db.getApiIntegration(user.userId, "meta");
-      if (metaInt?.accessToken && metaInt?.adAccountId && metaIds.length) {
-        const act = metaInt.adAccountId.startsWith("act_") ? metaInt.adAccountId : `act_${metaInt.adAccountId}`;
-        const metaSpends = await fetchMetaSpend(metaInt.accessToken, act, metaIds).catch(() => []);
-        allSpends.push(...metaSpends);
+      // Gasto Meta por conta: cada campanha usa a conexão do projeto dela (ou a do usuário, se o projeto
+      // não tiver), e as campanhas são agrupadas pela conta de anúncios + token que as enxerga.
+      // Token de cada campanha Meta, reaproveitado na pausa por falta de saldo (mesma conta que gastou).
+      const tokenDaCampanhaMeta = new Map<string, string>();
+      if (metaIds.length) {
+        const integracaoDoProjeto = criarResolvedorMetaPorProjeto(user.userId);
+        const grupos = new Map<string, { token: string; act: string; ids: string[] }>();
+        for (const r of campsRes.rows) {
+          if (!r.metaCampaignId) continue;
+          const mi: any = await integracaoDoProjeto(r.projectId);
+          if (!mi?.accessToken || !mi?.adAccountId) continue;
+          const act = String(mi.adAccountId).startsWith("act_") ? String(mi.adAccountId) : `act_${mi.adAccountId}`;
+          const chave = `${act}|${mi.origemConexao === "projeto" ? r.projectId : "usuario"}`;
+          const g: { token: string; act: string; ids: string[] } = grupos.get(chave) ?? { token: String(mi.accessToken), act, ids: [] };
+          g.ids.push(String(r.metaCampaignId));
+          tokenDaCampanhaMeta.set(String(r.metaCampaignId), mi.accessToken);
+          grupos.set(chave, g);
+        }
+        for (const g of grupos.values()) {
+          const metaSpends = await fetchMetaSpend(g.token, g.act, g.ids).catch(() => []);
+          allSpends.push(...metaSpends);
+        }
       }
 
       const _drz = await getDb();
@@ -320,8 +338,9 @@ export async function runFinancialEngine(pool: Pool, deps: {
           log.warn("financial-engine", `Saldo zero — pausando ${spend.platform}/${spend.campaignId}`, { userId: user.userId });
           let paused = false;
 
-          if (spend.platform === "meta" && metaInt?.accessToken) {
-            paused = await pauseMetaCampaign(metaInt.accessToken, spend.campaignId);
+          const tokenMeta = spend.platform === "meta" ? tokenDaCampanhaMeta.get(String(spend.campaignId)) : undefined;
+          if (spend.platform === "meta" && tokenMeta) {
+            paused = await pauseMetaCampaign(tokenMeta, spend.campaignId);
           } else if (spend.platform === "google" && gInt) {
             const runtime = await resolveGoogleAdsRuntimeContext(gInt).catch(() => null);
             if (runtime) paused = await pauseGoogleCampaign(runtime, spend.campaignId, buildGoogleAdsUrl);

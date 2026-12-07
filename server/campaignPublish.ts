@@ -1,3 +1,4 @@
+import { resolverIntegracaoMeta } from "./connections/resolver";
 import { resolverPaginaMetaComLista, destinoDaPagina, type ResolucaoPaginaMeta } from "./metaPageResolution";
 import { appRouter } from "./_core/router";
 import * as db from "./db";
@@ -66,8 +67,12 @@ async function criarCallerParaUsuario(userId: number) {
 }
 
 /** Lista as Páginas do Facebook que a conta Meta conectada do usuário tem acesso — necessário pra descobrir o pageId antes de publicar. */
-export async function listarPaginasMetaConectadas(userId: number): Promise<{ ok: true; pages: Array<{ pageId: string; name: string }> } | { ok: false; erro: string }> {
-  const integration: any = await db.getApiIntegration(userId, "meta");
+export async function listarPaginasMetaConectadas(
+  userId: number,
+  contexto: { campaignId?: number | null; projectId?: number | null } = {},
+): Promise<{ ok: true; pages: Array<{ pageId: string; name: string }> } | { ok: false; erro: string }> {
+  // Com campanha/projeto, as Páginas vêm do mesmo token que vai publicar (conexão do projeto, se houver).
+  const integration: any = await resolverIntegracaoMeta({ userId, ...contexto });
   if (!integration?.accessToken) {
     return { ok: false, erro: "Conta Meta não conectada. Peça pro usuário conectar em Configurações → Meta Ads antes de publicar." };
   }
@@ -90,8 +95,9 @@ export async function resolverPaginaMeta(
   userId: number,
   pageIdInformado: string | undefined,
   listar: typeof listarPaginasMetaConectadas = listarPaginasMetaConectadas,
+  contexto: { campaignId?: number | null; projectId?: number | null } = {},
 ): Promise<ResolucaoPaginaMeta> {
-  return resolverPaginaMetaComLista(pageIdInformado, () => listar(userId));
+  return resolverPaginaMetaComLista(pageIdInformado, () => listar(userId, contexto));
 }
 
 export async function publicarCampanhaNaMeta(userId: number, opts: PublicarCampanhaOptions, deps: PublicarCampanhaDeps = depsPadrao): Promise<PublicarCampanhaResultado> {
@@ -103,7 +109,7 @@ export async function publicarCampanhaNaMeta(userId: number, opts: PublicarCampa
 
   // Resolvido depois da checagem de dono: nao consulta a conta Meta de quem
   // nem e dono da campanha.
-  const pagina = await resolverPaginaMeta(userId, opts.pageId);
+  const pagina = await resolverPaginaMeta(userId, opts.pageId, listarPaginasMetaConectadas, { campaignId: opts.campaignId });
   if (!pagina.ok) return { ok: false, erro: pagina.erro, antesDeTocarNaMeta: true, ...(pagina.paginas ? { paginas: pagina.paginas } : {}) };
   const pageIdResolvido = pagina.pageId;
 
@@ -155,6 +161,7 @@ export async function publicarCampanhaNaMeta(userId: number, opts: PublicarCampa
     const uploadResult: any = await caller.integrations.uploadImageToMeta({
       imageBase64: buf.toString("base64"),
       fileName: `campaign-${opts.campaignId}-${Date.now()}.jpg`,
+      campaignId: opts.campaignId,
     } as any);
     return uploadResult.hash || uploadResult.imageHash;
   }

@@ -1,6 +1,6 @@
 # Conectar por autorização, dentro do painel
 
-Status: v4 (após Goldfish rodadas 1 e 2 e novo briefing do Michel de 2026-12-07). PR A implementado na branch `fix/meta-oauth-state-redirect`; PR B não iniciado.
+Status: v5. PR A em produção. PR B (Meta) implementado na branch `feat/conexao-por-autorizacao-meta`, atrás da flag `CONNECTIONS_META_ENABLED` (desligada por padrão). Ver "PR B: o que foi entregue" no fim.
 Histórico: a v3 estava só no working tree, sem commit. Foi localizada, atualizada e commitada nesta branch; não foi reconstruída do zero. Se a versão anterior sumir, esta v4 é a referência, reescrita a partir do briefing e do código atual.
 Toca autorização (OAuth), dados entre clientes e tokens: revisão obrigatória (`docs/GOLDFISH_REVIEW.md`).
 Substitui a v1 (convite por link) e a v2. O usuário conecta na própria sessão, sem convite.
@@ -192,3 +192,35 @@ Validação com conta externa (não dá para provar só com testes automáticos)
 3. Sem trava global de ativo na Meta (agência e cliente podem usar a mesma conta). De acordo?
 4. Os apps OAuth do TikTok e do Google já estão aprovados para clientes de terceiros, ou só para a sua conta?
 5. A Meta Ads só ganha o botão quando os 103 consumidores passarem pelo resolvedor. Aceita esse custo e ordem?
+
+
+## PR B: o que foi entregue (2026-12-07, branch `feat/conexao-por-autorizacao-meta`)
+
+Decisões tomadas com o "sim" do Michel para começar: 3 (sem trava global de ativo) e 5 (botão só depois de todos os consumidores no resolvedor) seguem a spec. A 2 depende do Michel criar as variáveis no Render.
+
+Código:
+- `server/connections/`: `cifra.ts` (AES-256-GCM, keyId, AAD), `sql.ts` (tabelas aditivas), `nucleo.ts` (fluxo comum), `provedorMeta.ts`, `storePg.ts`, `resolver.ts` (único leitor da conexão Meta), `rotas.ts` (início e retorno no servidor).
+- `server/_core/connectionsRouter.ts`: `connections.disponiveis/status/pendentes/confirmar/desconectar`.
+- Migração no boot (`migrations.ts`) e cópia em `migration_connections.sql`. Limpeza de tentativas a cada hora (`index.ts`).
+- Painel: `client/src/components/IntegracoesDoProjeto.tsx`, montado em `ProjectDetail`. Só aparece com a flag ligada ou com conexão existente.
+
+Consumidores (61 leituras + SQL cru) passam todos pelo resolvedor. Teste de fonte: `server/__tests__/conexaoResolverFonte.test.ts`.
+- Com contexto de projeto: publicação, upload de imagem e vídeo (tRPC e rotas multipart, agora com `campaignId`), Páginas na publicação, Instagram da Página, pixel e públicos, agente autônomo, análise de concorrente, benchmark da geração, escolha de conta do chat (`metaAdAccountChoice`: com conexão de projeto, a lista é só a conta do projeto).
+- Por objeto da Meta (`metaObjectId`): pausar, renomear, excluir, detalhes, orçamento, posicionamento, troca de capa, ação em lote, distribuição de verba, conferência de orçamento. O projeto vem do banco (`metaCampaignId/metaAdSetId/metaAdId`); se o objeto não está lá, pergunta à Meta a conta dele só com as conexões do próprio usuário.
+- Laços: sync de métricas (tela, admin e cron), alerta de campanha pausada e motor financeiro (gasto agrupado por conta; pausa por saldo usa o token da campanha).
+- Telas de conta (saldo, recarga, relatório geral, configurações, formulários de lead, comentários, `list_meta_pages` do MCP) continuam na conexão do usuário (`projectId` ausente). Limite conhecido: um usuário que só tem conexão por projeto não vê essas telas preenchidas.
+- Exceções marcadas `conexoes:legado-permitido`: diagnóstico de admin, renovação dos tokens antigos, contagem sem token.
+
+Desvios da spec, com motivo:
+- Desconectar ou apagar o projeto NÃO revoga na Meta: o app oficial é o mesmo da conexão antiga, e a revogação da Meta é por usuário+app, não por projeto. Revogar derrubaria a conexão antiga e os outros projetos.
+- Uma capacidade só (`ads`) com os mesmos escopos da conexão atual, incluindo Páginas: o token do projeto precisa servir a todos os recursos de Meta do projeto.
+- Sem renovação automática do token do projeto: ao vencer vira `needs_reauth` e o painel pede reautorização.
+
+Testes: `server/__tests__/conexaoPorAutorizacao.test.ts` (25) e `conexaoResolverFonte.test.ts` (3). Conferido que falham com cada proteção desfeita (cookie, primeira conta, dono, recaída no legado, troca sem confirmação). Suíte do servidor igual ao `main` (única falha antiga: ffmpeg do ambiente). Typecheck igual ao `main`.
+
+Não validado: fluxo com conta Meta real e Postgres real (uso único e concorrência foram provados só com banco em memória).
+
+Para ligar (Michel):
+1. Render: `CONNECTION_ENC_KEY` (32 bytes aleatórios em base64, ou 64 caracteres hex). Opcional `CONNECTION_ENC_KEY_ID` (padrão `k1`).
+2. App Meta `mecproapp`: cadastrar `https://www.mecproai.com/api/connections/callback/meta` em "URIs de redirecionamento do OAuth válidos".
+3. Testar com uma conta que não seja a do Michel e só então `CONNECTIONS_META_ENABLED=1`.

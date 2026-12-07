@@ -336,7 +336,7 @@ export default function CampaignResult() {
   const [lookalikeSeed, setLookalikeSeed] = useState("");
   const [lookalikeRatio, setLookalikeRatio] = useState(3);
 
-  const pixelStatus = (trpc as any).integrations?.getPixelStatus?.useQuery?.({},
+  const pixelStatus = (trpc as any).integrations?.getPixelStatus?.useQuery?.({ campaignId: id || undefined },
     { refetchOnWindowFocus: false }
   ) ?? { data: null, refetch: () => {} };
   const existingAudiences: any[] = pixelStatus.data?.audiences || [];
@@ -1176,7 +1176,8 @@ export default function CampaignResult() {
       form.append("file", targetFile, targetFile.name);
 
       const endpoint = isMedia ? "/api/meta/upload-video" : "/api/meta/upload-image";
-      const res = await fetch(endpoint, { method: "POST", body: form, credentials: "include" });
+      // campaignId: a mídia sobe na conta da conexão do projeto desta campanha.
+      const res = await fetch(`${endpoint}?campaignId=${id}`, { method: "POST", body: form, credentials: "include" });
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok || data.error) {
@@ -1214,7 +1215,7 @@ export default function CampaignResult() {
     try {
       const form = new FormData();
       form.append("file", file, file.name);
-      const res = await fetch("/api/meta/upload-image", { method: "POST", body: form, credentials: "include" });
+      const res = await fetch(`/api/meta/upload-image?campaignId=${id}`, { method: "POST", body: form, credentials: "include" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error || !data.hash) {
         toast.error(`✕ Falha ao enviar thumbnail: ${data.error || "Erro desconhecido"}`);
@@ -1254,7 +1255,7 @@ export default function CampaignResult() {
       const form = new FormData();
       form.append("file", file, file.name);
       const endpoint = (isVid || isAud) ? "/api/meta/upload-video" : "/api/meta/upload-image";
-      const res = await fetch(endpoint, { method: "POST", body: form, credentials: "include" });
+      const res = await fetch(`${endpoint}?campaignId=${id}`, { method: "POST", body: form, credentials: "include" });
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok || data.error) {
@@ -4715,7 +4716,7 @@ ${sc.cta}`); }}
                               disabled={!newAudName.trim() || createAudienceMutation?.isPending}
                               onClick={() => createAudienceMutation?.mutate?.({
                                 name: newAudName.trim(), type: newAudType, days: newAudDays,
-                                pixelId: pixelStatus.data?.pixels?.[0]?.id, pageId: pageId,
+                                pixelId: pixelStatus.data?.pixels?.[0]?.id, pageId: pageId, campaignId: id || undefined,
                               })}
                               style={{ fontSize: 12, fontWeight: 700, padding: "7px 14px", borderRadius: 8, border: "none", background: "#1d4ed8", color: "white", cursor: "pointer", opacity: (!newAudName.trim() || createAudienceMutation?.isPending) ? 0.5 : 1 }}>
                               {createAudienceMutation?.isPending ? "Criando..." : "Criar público personalizado"}
@@ -4748,7 +4749,7 @@ ${sc.cta}`); }}
                                 <button
                                   disabled={!newAudName.trim() || !lookalikeSeed || createLookalikeMutation?.isPending}
                                   onClick={() => createLookalikeMutation?.mutate?.({
-                                    name: newAudName.trim(), originAudienceId: lookalikeSeed, ratio: lookalikeRatio / 100, country: "BR",
+                                    name: newAudName.trim(), originAudienceId: lookalikeSeed, ratio: lookalikeRatio / 100, country: "BR", campaignId: id || undefined,
                                   })}
                                   style={{ fontSize: 12, fontWeight: 700, padding: "7px 14px", borderRadius: 8, border: "none", background: "#7c3aed", color: "white", cursor: "pointer", opacity: (!newAudName.trim() || !lookalikeSeed || createLookalikeMutation?.isPending) ? 0.5 : 1 }}>
                                   {createLookalikeMutation?.isPending ? "Criando..." : "Criar público semelhante"}

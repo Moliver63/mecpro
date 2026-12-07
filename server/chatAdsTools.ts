@@ -1,3 +1,4 @@
+import { resolverIntegracaoMeta } from "./connections/resolver";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { pendenciasLocaisParaPublicar } from "./publishPreflight";
@@ -128,10 +129,11 @@ export async function listarFormulariosChat(userId: number, args: Record<string,
 type InstagramDaPagina = { estado: "vinculado" | "sem_instagram" | "nao_verificado"; id?: string; username?: string };
 
 /** Instagram vinculado a Pagina escolhida, lido na Meta com o token do proprio usuario. Nunca inventa: sem resposta, "nao_verificado". */
-export async function instagramDaPagina(db: any, userId: number, pageId: string, injected?: any): Promise<InstagramDaPagina> {
+export async function instagramDaPagina(db: any, userId: number, pageId: string, injected?: any, contexto: { campaignId?: number | null } = {}): Promise<InstagramDaPagina> {
   if (injected) return injected.instagramDaPagina ? injected.instagramDaPagina(pageId) : { estado: "nao_verificado" };
   try {
-    const integ: any = await db.getApiIntegration(userId, "meta");
+    // Mesmo token que vai publicar: conexão do projeto da campanha, se houver.
+    const integ: any = await resolverIntegracaoMeta({ userId, campaignId: contexto.campaignId });
     if (!integ?.accessToken || !/^\d+$/.test(pageId)) return { estado: "nao_verificado" };
     const res = await fetch(`https://graph.facebook.com/v20.0/${pageId}?fields=instagram_business_account%7Bid,username%7D&access_token=${integ.accessToken}`, { signal: AbortSignal.timeout(6000) });
     const data: any = await res.json();
@@ -241,7 +243,7 @@ export async function publishChatAds(userId: number, options: any, injected?: an
       ...(destination === "website" ? { linkUrl } : { leadGenFormId }),
       ...(options.adSetIndexes !== undefined ? { adSetIndexes: options.adSetIndexes } : {}),
     };
-    const instagram = await bounded(instagramDaPagina(db, userId, pagina.pageId, injected)).catch((): InstagramDaPagina => ({ estado: "nao_verificado" }));
+    const instagram = await bounded(instagramDaPagina(db, userId, pagina.pageId, injected, { campaignId: options.campaignId })).catch((): InstagramDaPagina => ({ estado: "nao_verificado" }));
     const snapshot = JSON.stringify({ userId, options: resolvedOptions, campaign, contaMeta: contaMeta?.adAccountId ?? null, instagram: instagram.id ?? instagram.estado });
     const token = createHash("sha256").update(snapshot).digest("hex").slice(0, 16);
     const confirmation = `CONFIRMAR PUBLICACAO ${token}`;

@@ -16,6 +16,7 @@
  * 12. record/list_operational_lessons — memoria refinavel de regras de processo
  */
 
+import { resolverIntegracaoMeta } from "./connections/resolver";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import crypto from "crypto";
@@ -1165,7 +1166,10 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
   const getPlatformConnectionsHandler = async ({ platforms }: { platforms?: AdsConnectionPlatform[] }) => {
     const selected = platforms?.length ? platforms : ["meta", "google", "tiktok"] as AdsConnectionPlatform[];
     const results = await Promise.all(selected.map(async (platform) => {
-      const integration = await db.getApiIntegration(userId, platform).catch(() => null);
+      // Meta passa pelo resolvedor (sem projeto: conexão do usuário, como antes).
+      const integration = platform === "meta"
+        ? await resolverIntegracaoMeta({ userId }).catch(() => null)
+        : await db.getApiIntegration(userId, platform).catch(() => null);
       return buildPlatformConnectionStatus(platform, integration);
     }));
 
@@ -1905,6 +1909,7 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
         videoBase64: buffer.toString("base64"),
         fileName: fileName || "ad_video.mp4",
         mimeType: effectiveMime,
+        campaignId,
       } as any);
       const videoId = uploadResult?.videoId;
       if (!videoId) {
@@ -2472,7 +2477,7 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
     },
     async () => {
       if (!hasScope(scope, "publish")) return scopeErrorContent("publish", scope);
-      const integration: any = await db.getApiIntegration(userId, "meta");
+      const integration: any = await resolverIntegracaoMeta({ userId });
       if (!integration?.accessToken) {
         return { content: [{ type: "text", text: "Conta Meta não conectada. Acesse Configurações → Meta Ads no MecProAI primeiro." }], isError: true };
       }
@@ -3016,6 +3021,7 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
         const uploadResult: any = await caller.integrations.uploadImageToMeta({
           imageBase64: buf.toString("base64"),
           fileName: `campaign-${input.campaignId}-${Date.now()}.jpg`,
+          campaignId: input.campaignId,
         } as any);
         return uploadResult.hash || uploadResult.imageHash;
       }

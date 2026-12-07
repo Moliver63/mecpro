@@ -45,6 +45,8 @@ import { vslRouter } from "./vslRouter";
 import { fineTuningRouter } from "./fineTuningRouter";
 import { salesRouter } from "./salesRouter";
 import { affiliatesRouter } from "./affiliatesRouter";
+import { connectionsRouter } from "./connectionsRouter";
+import { resolverIntegracaoMeta, criarResolvedorMetaPorProjeto } from "../connections/resolver";
 import { buildMecproUrlTags, shouldApplyUrlTags } from "../salesWebhookParsing";
 import { scoreCreative } from "../creativeScoringEngine";
 import { escolherCriativoComMidia, escolherIndiceDoCriativoDoConjunto, resolverCriativoPublicado } from "../carouselAudit";
@@ -1857,7 +1859,7 @@ const competitorsRouter = router({
   resolvePageLink: protectedProcedure
     .input(z.object({ pageId: z.string() }))
     .query(async ({ input, ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken) {
         return { pageId: input.pageId, whatsappUrl: null, website: null, source: "no_token" };
       }
@@ -2170,7 +2172,7 @@ const competitorsRouter = router({
       pageId:       z.string(),
     }))
     .mutation(async ({ input, ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, projectId: input.projectId });
       if (!integration || !(integration as any).accessToken) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
       }
@@ -2370,7 +2372,7 @@ const competitorsRouter = router({
       // Busca token Meta do usuário
       let token: string | null = null;
       try {
-        const integration = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null);
+        const integration = await resolverIntegracaoMeta({ userId: ctx.user.id }).catch(() => null);
         token = (integration as any)?.accessToken || null;
       } catch {}
 
@@ -3597,12 +3599,8 @@ const campaignsRouter = router({
       const pool = await getPool();
       if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB indisponível" });
 
-      // Busca integração Meta do usuário
-      const metaInt = await db.getApiIntegration(ctx.user.id, "meta");
-      if (!metaInt || !(metaInt as any).accessToken) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Token Meta não configurado. Vá em Configurações → Meta Ads." });
-      }
-      const token = (metaInt as any).accessToken as string;
+      // Token Meta por projeto: conexão do projeto quando existir, senão a do usuário (resolvedor único).
+      const integracaoDoProjeto = criarResolvedorMetaPorProjeto(ctx.user.id);
 
       // Busca todas as campanhas publicadas pelo MecProAI com metaCampaignId
       const rows = await pool.query(`
@@ -3632,7 +3630,14 @@ const campaignsRouter = router({
       let synced = 0;
       let errors = 0;
 
+      const tokens = await Promise.all(campaigns.map((c: any) => integracaoDoProjeto(c.projectId)));
+      if (!tokens.some((i: any) => i?.accessToken)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Token Meta não configurado. Vá em Configurações → Meta Ads." });
+      }
+
       for (const camp of campaigns) {
+        const token = ((await integracaoDoProjeto(camp.projectId)) as any)?.accessToken as string | undefined;
+        if (!token) { errors++; continue; }
         try {
           // Busca insights direto pelo ID da campanha no Meta
           const insightsUrl = `https://graph.facebook.com/v21.0/${camp.metaCampaignId}/insights` +
@@ -4358,7 +4363,7 @@ const campaignsRouter = router({
         return data as T;
       }
 
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, campaignId: input.campaignId });
       if (!integration || !(integration as any).accessToken) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada. Acesse Configurações → Meta Ads." });
       }
@@ -6665,10 +6670,11 @@ const adminRouter = router({
     const pool = await getPool();
     if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB indisponível" });
 
+    // Usuários com campanha publicada; o token de cada campanha vem do resolvedor (projeto ou usuário).
     const { rows: integrations } = await pool.query(`
-      SELECT DISTINCT i."userId", i."accessToken"
-      FROM api_integrations i
-      WHERE i.provider = 'meta' AND i."accessToken" IS NOT NULL
+      SELECT DISTINCT p."userId"
+      FROM campaigns c JOIN projects p ON p.id = c."projectId"
+      WHERE c."metaCampaignId" IS NOT NULL AND c."publishStatus" = 'success'
     `);
 
     let totalSynced = 0;
@@ -6687,12 +6693,15 @@ const adminRouter = router({
         LIMIT 100
       `, [integration.userId]);
 
+      const integracaoDoProjeto = criarResolvedorMetaPorProjeto(Number(integration.userId));
       for (const camp of campaigns) {
         try {
+          const accessToken = ((await integracaoDoProjeto(camp.projectId)) as any)?.accessToken;
+          if (!accessToken) continue;
           const url = `https://graph.facebook.com/v21.0/${camp.metaCampaignId}/insights` +
             `?fields=impressions,clicks,spend,ctr,cpm,cpc,actions,reach` +
             `&time_range={"since":"${since}","until":"${today}"}` +
-            `&access_token=${integration.accessToken}`;
+            `&access_token=${accessToken}`;
           const res  = await fetch(url, { signal: AbortSignal.timeout(6000) });
           const data: any = await res.json();
           if (data.error || !data.data?.[0]) continue;
@@ -6746,7 +6755,7 @@ const adminRouter = router({
         COUNT(DISTINCT CASE WHEN c."publishStatus"='success' THEN c.id END) AS "publishedCampaigns",
         COUNT(DISTINCT CASE WHEN c."publishStatus"='error' THEN c.id END)   AS "errorCampaigns",
         MAX(c."publishedAt")                           AS "lastPublishedAt",
-        -- Integração Meta
+        -- Integração Meta (conexoes:legado-permitido — só conta se existe conexão antiga, não lê token)
         COUNT(DISTINCT CASE WHEN i.provider='meta' AND i."accessToken" IS NOT NULL THEN i.id END) AS "metaConnected",
         -- Budget
         COALESCE(SUM(c."suggestedBudgetMonthly") / NULLIF(COUNT(c.id),0), 0) AS "avgBudget"
@@ -7434,7 +7443,7 @@ const adminRouter = router({
 
     // ── META ───────────────────────────────────────────────────────────────
     try {
-      const metaInt = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null) as any;
+      const metaInt = await resolverIntegracaoMeta({ userId: ctx.user.id }).catch(() => null) as any;
       const token   = metaInt?.accessToken;
       const appId   = metaInt?.appId || process.env.META_APP_ID || process.env.FACEBOOK_APP_ID || "";
       const configured = !!appId && !!(process.env.META_APP_SECRET || process.env.FACEBOOK_APP_SECRET || metaInt?.appSecret);
@@ -7748,7 +7757,7 @@ const integrationsRouter = router({
     .input(z.object({ redirectUri: z.string().optional() }).optional())
     .mutation(async ({ ctx }) => {
       // Busca App ID da integração do usuário ou do ambiente
-      const integration = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null) as any;
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id }).catch(() => null) as any;
       const appId = integration?.appId || process.env.META_APP_ID || process.env.FACEBOOK_APP_ID || "";
       if (!appId) throw new TRPCError({ code: "BAD_REQUEST", message: "App ID do Facebook não configurado. Configure em Integrações → Meta Ads." });
 
@@ -7804,7 +7813,7 @@ const integrationsRouter = router({
       if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível." });
       const redirectUri = redirectUriMeta();
 
-      const integration = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null) as any;
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id }).catch(() => null) as any;
       const appId     = integration?.appId     || process.env.META_APP_ID     || process.env.FACEBOOK_APP_ID     || "";
       const appSecret = integration?.appSecret || process.env.META_APP_SECRET || process.env.FACEBOOK_APP_SECRET || "";
 
@@ -7942,7 +7951,7 @@ const integrationsRouter = router({
   // (escopo business_management), sem exigir reconexão.
   listMetaBusinesses: protectedProcedure
     .mutation(async ({ ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta") as any;
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id }) as any;
       if (!integration?.accessToken) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conecte-se ao Meta primeiro (token ausente)." });
       }
@@ -7999,7 +8008,7 @@ const integrationsRouter = router({
   selectMetaAdAccount: protectedProcedure
     .input(z.object({ adAccountId: z.string().min(5) }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta") as any;
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id }) as any;
       if (!integration?.accessToken) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conecte-se ao Meta primeiro." });
       }
@@ -8043,7 +8052,7 @@ const integrationsRouter = router({
       pageId: z.string().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado. Acesse Configurações → Meta Ads primeiro." });
 
@@ -8741,7 +8750,7 @@ const integrationsRouter = router({
 
   testMeta: protectedProcedure
     .mutation(async ({ ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken) {
         throw new Error("Integração Meta não configurada");
       }
@@ -8800,7 +8809,7 @@ const integrationsRouter = router({
 
   exchangeToken: protectedProcedure
     .mutation(async ({ ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken) throw new Error("Integração Meta não configurada.");
       const shortToken = (integration as any).accessToken as string;
       // Fallback para variáveis de ambiente — o fluxo OAuth (exchangeMetaCode) NÃO
@@ -8912,7 +8921,7 @@ const integrationsRouter = router({
   uploadImageToMeta: protectedProcedure
     .input(uploadImageToMetaInputSchema)
     .mutation(async ({ input, ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, campaignId: input.campaignId, projectId: input.projectId });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada. Acesse Configurações → Meta Ads." });
 
@@ -8991,7 +9000,7 @@ const integrationsRouter = router({
   uploadVideoToMeta: protectedProcedure
     .input(uploadVideoToMetaInputSchema)
     .mutation(async ({ input, ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, campaignId: input.campaignId, projectId: input.projectId });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada. Acesse Configurações → Meta Ads." });
 
@@ -9077,7 +9086,7 @@ const integrationsRouter = router({
   getPageWhatsApp: protectedProcedure
     .input(z.object({ pageId: z.string().min(1) }))
     .query(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
       const token = (integration as any).accessToken as string;
@@ -9117,7 +9126,7 @@ const integrationsRouter = router({
       scheduleAt: z.number().optional(),           // Unix timestamp (futuro)
     }))
     .mutation(async ({ input, ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada. Acesse Configurações → Meta Ads." });
 
@@ -9343,7 +9352,7 @@ const integrationsRouter = router({
       privacyUrl:       z.string().trim().min(1),
     }))
     .mutation(async ({ input, ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada." });
       const token = (integration as any).accessToken as string;
@@ -9414,10 +9423,10 @@ const integrationsRouter = router({
 
   // -- Status e eventos do Pixel Meta ------------------------------------------
   getPixelStatus: protectedProcedure
-    .input(z.object({ pixelId: z.string().optional() }))
-    .query(async ({ ctx }) => {
-      const metaInt = await db.listApiIntegrations(ctx.user.id);
-      const meta    = (metaInt as any[]).find(i => i.provider === "meta");
+    .input(z.object({ pixelId: z.string().optional(), campaignId: z.number().int().positive().optional() }))
+    .query(async ({ ctx, input }) => {
+      // Pixel e públicos são da conta de anúncios: com campanha, a conta da conexão do projeto dela.
+      const meta: any = await resolverIntegracaoMeta({ userId: ctx.user.id, campaignId: input.campaignId });
       const token   = meta?.accessToken;
       const accountId = meta?.metaAccountId || meta?.adAccountId;
       if (!token) return { connected: false, pixels: [], audiences: [] };
@@ -9471,10 +9480,11 @@ const integrationsRouter = router({
       pixelId:     z.string().optional(),
       pageId:      z.string().optional(),
       retentionDays: z.number().default(30),
+      campaignId:  z.number().int().positive().optional(),
     }))
     .mutation(async ({ input, ctx }) => {
-      const metaInt = await db.listApiIntegrations(ctx.user.id);
-      const meta    = (metaInt as any[]).find(i => i.provider === "meta");
+      // Pixel e públicos são da conta de anúncios: com campanha, a conta da conexão do projeto dela.
+      const meta: any = await resolverIntegracaoMeta({ userId: ctx.user.id, campaignId: input.campaignId });
       const token   = meta?.accessToken;
       const accountId = (meta?.metaAccountId || meta?.adAccountId || "").replace("act_","");
       if (!token) throw new TRPCError({ code: "UNAUTHORIZED", message: "Conta Meta não conectada" });
@@ -9517,10 +9527,11 @@ const integrationsRouter = router({
       originAudienceId: z.string().min(1),  // audiência-semente (custom audience já existente)
       ratio:            z.number().min(0.01).max(0.20).default(0.03), // 1%-20% da população, Meta default 3%
       country:          z.string().length(2).default("BR"),
+      campaignId:       z.number().int().positive().optional(),
     }))
     .mutation(async ({ input, ctx }) => {
-      const metaInt = await db.listApiIntegrations(ctx.user.id);
-      const meta    = (metaInt as any[]).find(i => i.provider === "meta");
+      // Pixel e públicos são da conta de anúncios: com campanha, a conta da conexão do projeto dela.
+      const meta: any = await resolverIntegracaoMeta({ userId: ctx.user.id, campaignId: input.campaignId });
       const token   = meta?.accessToken;
       const accountId = (meta?.metaAccountId || meta?.adAccountId || "").replace("act_", "");
       if (!token) throw new TRPCError({ code: "UNAUTHORIZED", message: "Conta Meta não conectada" });
@@ -9556,7 +9567,7 @@ const integrationsRouter = router({
     .query(async ({ input, ctx }) => {
       // Retorna lista vazia silenciosamente se pageId não foi selecionado ainda
       if (!input.pageId) return [];
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada." });
       const token = (integration as any).accessToken as string;
@@ -9959,7 +9970,7 @@ const subscriptionsRouter = router({
 const metaCampaignsRouter = router({
   list: protectedProcedure
     .mutation(async ({ ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada. Acesse Configurações → Meta Ads." });
       }
@@ -10041,7 +10052,7 @@ const metaCampaignsRouter = router({
   delete: protectedProcedure
     .input(z.object({ campaignId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, metaObjectId: input.campaignId });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
       const token = (integration as any).accessToken as string;
@@ -10058,7 +10069,7 @@ const metaCampaignsRouter = router({
   updateStatus: protectedProcedure
     .input(z.object({ campaignId: z.string(), status: z.enum(["ACTIVE", "PAUSED"]) }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, metaObjectId: input.campaignId });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
       const token = (integration as any).accessToken as string;
@@ -10076,7 +10087,7 @@ const metaCampaignsRouter = router({
   trocarCapaDoAnuncio: protectedProcedure
     .input(z.object({ adId: z.string().min(1), capaUrl: z.string().url() }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, metaObjectId: input.adId });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
       const { trocarCapaDoAnuncio } = await import("../metaTrocaCapa");
@@ -10091,7 +10102,7 @@ const metaCampaignsRouter = router({
   rename: protectedProcedure
     .input(z.object({ campaignId: z.string(), name: z.string().min(2).max(100) }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, metaObjectId: input.campaignId });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
       const token = (integration as any).accessToken as string;
@@ -10124,7 +10135,7 @@ const metaCampaignsRouter = router({
       locationMode:  z.string().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, metaObjectId: input.adSetId });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
       const token = (integration as any).accessToken as string;
@@ -10296,7 +10307,7 @@ const metaCampaignsRouter = router({
   details: protectedProcedure
     .input(z.object({ campaignId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, metaObjectId: input.campaignId });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
       const token = (integration as any).accessToken as string;
@@ -10324,7 +10335,7 @@ const metaCampaignsRouter = router({
   updateBudget: protectedProcedure
     .input(z.object({ adSetId: z.string(), dailyBudget: z.number().min(1) }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id, metaObjectId: input.adSetId });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
       const token = (integration as any).accessToken as string;
@@ -10345,19 +10356,21 @@ const metaCampaignsRouter = router({
       action: z.enum(["PAUSE", "DELETE"]),
     }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
-      if (!integration || !(integration as any).accessToken)
+      // Cada campanha usa o token da conexão do projeto dela (ou a do usuário, se o projeto não tiver).
+      const integracoes = await Promise.all(input.campaignIds.map(id => resolverIntegracaoMeta({ userId: ctx.user.id, metaObjectId: id }).catch(() => null)));
+      if (!integracoes.some((i: any) => i?.accessToken))
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado." });
-      const token = (integration as any).accessToken as string;
       const status = input.action === "PAUSE" ? "PAUSED" : "DELETED";
       const results = await Promise.allSettled(
-        input.campaignIds.map(id =>
-          fetch(`https://graph.facebook.com/v19.0/${id}`, {
+        input.campaignIds.map((id, idx) => {
+          const token = (integracoes[idx] as any)?.accessToken as string | undefined;
+          if (!token) return Promise.reject(new Error("Meta não conectado para esta campanha"));
+          return fetch(`https://graph.facebook.com/v19.0/${id}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ status, access_token: token }),
-          }).then(r => r.json())
-        )
+          }).then(r => r.json());
+        })
       );
       const failed = results.filter(r => r.status === "rejected" || (r.status === "fulfilled" && (r.value as any).error));
       return { success: true, total: input.campaignIds.length, failed: failed.length };
@@ -10374,7 +10387,7 @@ const metaCampaignsRouter = router({
   // ═══════════════════════════════════════════════════════════════════════════
   accountDiagnostics: protectedProcedure
     .mutation(async ({ ctx }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Conta Meta não conectada. Acesse Configurações → Meta Ads." });
       }
@@ -10701,7 +10714,7 @@ const alertsRouter = router({
         // Meta check
         if (platforms.includes("meta")) {
           try {
-            const integration = await db.getApiIntegration(ctx.user.id, "meta");
+            const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
             if (integration && (integration as any).accessToken) {
               const token  = (integration as any).accessToken;
               const act    = ((integration as any).adAccountId || "").replace(/^(?!act_)/,"act_");
@@ -11294,7 +11307,7 @@ const googleCampaignsRouter = router({
 const comentariosRouter = router({
   /** Paginas Meta que o usuario administra, para escolher onde ativar a funcao. */
   paginas: protectedProcedure.query(async ({ ctx }) => {
-    const integration = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null) as any;
+    const integration = await resolverIntegracaoMeta({ userId: ctx.user.id }).catch(() => null) as any;
     if (!integration?.accessToken) return { conectado: false, paginas: [] as Array<{ id: string; nome: string }> };
     const { listarPaginas } = await import("../metaComentarios");
     const paginas = await listarPaginas(integration.accessToken).catch(() => []);
@@ -11326,7 +11339,7 @@ const comentariosRouter = router({
       }
       // Quem liga a funcao precisa administrar a pagina (o ID da pagina e publico).
       if (input.enabled) {
-        const integration = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null) as any;
+        const integration = await resolverIntegracaoMeta({ userId: ctx.user.id }).catch(() => null) as any;
         if (!integration?.accessToken) throw new TRPCError({ code: "BAD_REQUEST", message: "Conecte sua conta Meta antes de ativar." });
         const token = await obterTokenPagina(integration.accessToken, input.pageId).catch(() => null);
         if (!token) throw new TRPCError({ code: "FORBIDDEN", message: "Não encontrei esta página entre as que você administra." });
@@ -11370,7 +11383,7 @@ const comentariosRouter = router({
       const texto = (input.texto ?? item.resposta ?? "").trim();
       if (!texto) throw new TRPCError({ code: "BAD_REQUEST", message: "Escreva a resposta antes de aprovar." });
       if (/[{}]/.test(texto)) throw new TRPCError({ code: "BAD_REQUEST", message: "A resposta tem um campo sem preencher ({...})." });
-      const integration = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null) as any;
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id }).catch(() => null) as any;
       if (!integration?.accessToken) throw new TRPCError({ code: "BAD_REQUEST", message: "Conecte sua conta Meta." });
       const pageToken = await obterTokenPagina(integration.accessToken, item.pageId).catch(() => null);
       if (!pageToken) throw new TRPCError({ code: "FORBIDDEN", message: "Não encontrei esta página entre as que você administra." });
@@ -11590,7 +11603,7 @@ const unifiedRouter = router({
   metaMetrics: protectedProcedure
     .input(z.object({ period: z.enum(["7d","30d","90d"]).default("30d") }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Integração Meta não configurada" });
       }
@@ -11795,7 +11808,7 @@ const unifiedRouter = router({
       // ── META — breakdowns por idade/gênero, posicionamento e dispositivo ────
       if (input.platforms.includes("meta")) {
         try {
-          const integration = await db.getApiIntegration(ctx.user.id, "meta");
+          const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
           const token  = (integration as any)?.accessToken;
           const rawAcc = (integration as any)?.adAccountId;
           if (!token || !rawAcc) {
@@ -12128,7 +12141,7 @@ const unifiedRouter = router({
 
       // ── META BILLING ──────────────────────────────────────────────────────
       try {
-        const metaInt = await db.getApiIntegration(ctx.user.id, "meta");
+        const metaInt = await resolverIntegracaoMeta({ userId: ctx.user.id });
         const token   = (metaInt as any)?.accessToken;
         const rawAct  = (metaInt as any)?.adAccountId;
         if (token && rawAct) {
@@ -13062,7 +13075,7 @@ const mediaBudgetRouter = router({
       // Busca saldo atual das plataformas
       let metaBalance = 0, tiktokBalance = 0;
       try {
-        const metaInt = await db.getApiIntegration(userId, "meta");
+        const metaInt = await resolverIntegracaoMeta({ userId: userId });
         const token   = (metaInt as any)?.accessToken;
         const rawAct  = (metaInt as any)?.adAccountId;
         if (token && rawAct) {
@@ -13166,7 +13179,7 @@ const mediaBudgetRouter = router({
 
       // META — balance + crédito prepago real
       try {
-        const metaInt = await db.getApiIntegration(userId, "meta");
+        const metaInt = await resolverIntegracaoMeta({ userId: userId });
         const token   = (metaInt as any)?.accessToken;
         const rawAct  = (metaInt as any)?.adAccountId;
         if (token && rawAct) {
@@ -13342,7 +13355,7 @@ const mediaBudgetRouter = router({
       }
 
       // Busca contas de anúncios do usuário para montar os links corretos
-      const metaInt = await db.getApiIntegration(ctx.user.id, "meta");
+      const metaInt = await resolverIntegracaoMeta({ userId: ctx.user.id });
       const metaActId = ((metaInt as any)?.adAccountId || "").replace("act_", "");
 
       const _drz = await getDb();
@@ -13473,7 +13486,7 @@ const mediaBudgetRouter = router({
 
       if (input.platform === "meta") {
         try {
-          const metaInt = await db.getApiIntegration(ctx.user.id, "meta");
+          const metaInt = await resolverIntegracaoMeta({ userId: ctx.user.id });
           const token   = (metaInt as any)?.accessToken;
           const rawAct  = (metaInt as any)?.adAccountId;
           if (token && rawAct) {
@@ -14517,7 +14530,7 @@ const mediaBudgetRouter = router({
       // ── META ADS ──────────────────────────────────────────────────────────────
       if (metaIds.length > 0) {
         try {
-          const metaInt = await db.getApiIntegration(userId, "meta");
+          const metaInt = await resolverIntegracaoMeta({ userId: userId });
           if (metaInt && (metaInt as any).accessToken && (metaInt as any).adAccountId) {
             const token = (metaInt as any).accessToken as string;
             const act   = sanitizeAdAccountId((metaInt as any).adAccountId) ?? "act_";
@@ -14701,7 +14714,7 @@ const mediaBudgetRouter = router({
       for (const item of input.items) {
         try {
           if (item.platform === "meta") {
-            const metaInt = await db.getApiIntegration(userId, "meta");
+            const metaInt = await resolverIntegracaoMeta({ userId: userId, metaObjectId: item.campaignId });
             if (!metaInt || !(metaInt as any).accessToken) throw new Error("Meta não conectado");
             const token  = (metaInt as any).accessToken as string;
             const act    = sanitizeAdAccountId((metaInt as any).adAccountId) ?? "act_";
@@ -14883,7 +14896,7 @@ const mediaBudgetRouter = router({
       overrides: z.record(z.string(), z.number()).optional(), // metaCampaignId -> valor manual
     }))
     .mutation(async ({ ctx, input }) => {
-      const integration = await db.getApiIntegration(ctx.user.id, "meta");
+      const integration = await resolverIntegracaoMeta({ userId: ctx.user.id });
       if (!integration || !(integration as any).accessToken)
         throw new TRPCError({ code: "BAD_REQUEST", message: "Meta Ads não conectado." });
 
@@ -15125,7 +15138,7 @@ const mediaBudgetRouter = router({
 
       // ── META ADS ─────────────────────────────────────────────────────────────
       try {
-        const metaInt = await db.getApiIntegration(userId, "meta");
+        const metaInt = await resolverIntegracaoMeta({ userId: userId });
         const token   = (metaInt as any)?.accessToken;
         const rawAct  = (metaInt as any)?.adAccountId;
 
@@ -15227,7 +15240,7 @@ const mediaBudgetRouter = router({
       const userId = ctx.user.id;
 
       if (input.platform === "meta") {
-        const metaInt = await db.getApiIntegration(userId, "meta");
+        const metaInt = await resolverIntegracaoMeta({ userId: userId, metaObjectId: input.campaignId });
         const token   = (metaInt as any)?.accessToken;
         const rawAct  = (metaInt as any)?.adAccountId;
         if (!token || !rawAct) throw new TRPCError({ code: "BAD_REQUEST", message: "Meta não conectado" });
@@ -15471,6 +15484,7 @@ export const appRouter = router({
   fineTuning: fineTuningRouter,
   sales: salesRouter,
   affiliates: affiliatesRouter,
+  connections: connectionsRouter,
   intelligence:   adminIntelligenceRouter,
   siteAnalytics:  siteAnalyticsRouter,
   vsl:            vslRouter,   // ← ADICIONAR ESTA LINHA
