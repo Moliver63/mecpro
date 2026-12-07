@@ -38,20 +38,21 @@ test("destino: so path relativo ou o proprio dominio", () => {
   assert.equal(destinoSeguro("javascript:alert(1)", app), undefined);
 });
 
-const store = (porId: Record<string, number>, porMail: Record<string, number>) => ({
+const store = (porId: Record<string, number>, porMail: Record<string, number>, porIdent: Record<string, number> = {}) => ({
+  porIdentidade: async (p: string, id: string) => (porIdent[`${p}:${id}`] ? { id: porIdent[`${p}:${id}`] } : null),
   porOpenId: async (o: string) => (porId[o] ? { id: porId[o] } : null),
   porEmail: async (e: string) => (porMail[e] ? { id: porMail[e] } : null),
 });
 
-test("login: facebook ja conhecido entra; id do Google com mesmo numero nao se confunde", async () => {
+test("login: facebook ja vinculado (identidade ou openId legado) entra; id do Google com mesmo numero nao se confunde", async () => {
+  assert.deepEqual(await decidirLoginFacebook({ id: "123", email: "a@x.com" }, store({}, {}, { "facebook:123": 7 })), { acao: "entrar", userId: 7 });
   assert.deepEqual(await decidirLoginFacebook({ id: "123", email: "a@x.com" }, store({ "facebook:123": 9 }, {})), { acao: "entrar", userId: 9 });
-  // usuario criado pelo Google tem openId "123" puro: nao e o mesmo que "facebook:123"
   assert.equal((await decidirLoginFacebook({ id: "123", email: "novo@x.com", name: "N" }, store({ "123": 5 }, {}))).acao, "criar");
 });
 
-test("login: e-mail novo cria conta; e-mail que ja existe NAO e vinculado; sem e-mail recusa", async () => {
-  assert.deepEqual(await decidirLoginFacebook({ id: "1", email: "Novo@X.com", name: "N" }, store({}, {})), { acao: "criar", openId: "facebook:1", email: "novo@x.com", name: "N" });
-  assert.deepEqual(await decidirLoginFacebook({ id: "1", email: "dona@x.com" }, store({}, { "dona@x.com": 3 })), { acao: "recusar", motivo: "email_ja_cadastrado" });
+test("login: e-mail novo cria; e-mail de conta existente NAO entra direto, pede vinculo com prova de posse", async () => {
+  assert.deepEqual(await decidirLoginFacebook({ id: "1", email: "Novo@X.com", name: "N" }, store({}, {})), { acao: "criar", openId: "facebook:1", email: "novo@x.com", name: "N", providerId: "1" });
+  assert.deepEqual(await decidirLoginFacebook({ id: "1", email: "Dona@x.com" }, store({}, { "dona@x.com": 3 })), { acao: "vincular", providerId: "1", email: "dona@x.com" });
   assert.deepEqual(await decidirLoginFacebook({ id: "1" }, store({}, {})), { acao: "recusar", motivo: "sem_email" });
   assert.deepEqual(await decidirLoginFacebook({ id: "abc", email: "a@x.com" }, store({}, {})), { acao: "recusar", motivo: "perfil_invalido" });
 });
@@ -72,6 +73,7 @@ test("fonte: botao no login e no cadastro, rotas registradas, e o login do Googl
   assert.ok(idx.includes("registrarLoginFacebook") && idx.includes("/api/auth/google/callback"));
   const rotas = readFileSync(new URL("../facebookLoginRoutes.ts", import.meta.url), "utf8");
   assert.ok(!rotas.includes("findOrCreateUserByProvider"), "nao pode vincular por e-mail via funcao do Google");
+  assert.ok(!/acao === "vincular"[\s\S]{0,400}signJWT/i.test(rotas), "vincular nao pode emitir sessao");
   assert.ok(/clearCookie\(FB_COOKIE/.test(rotas) && /httpOnly: true, secure: true/.test(rotas));
 });
 

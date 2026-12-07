@@ -1,5 +1,6 @@
 /** Rotas do login com Facebook. Registradas em index.ts depois do Google. */
 import type { Express, Request, Response } from "express";
+import { PEND_COOKIE, criarPendencia } from "./userIdentities";
 import {
   FB_COOKIE, criarStateFacebook, lerStateFacebook, destinoSeguro, redirectUriFacebookLogin,
   urlAutorizacaoFacebook, decidirLoginFacebook, credenciaisLoginFacebook, permissoesLoginFacebook,
@@ -49,12 +50,20 @@ export function registrarLoginFacebook(app: Express, deps: {
       ).then((r) => r.json()).catch(() => ({}));
 
       const decisao = await decidirLoginFacebook(perfil, {
+        porIdentidade: (provider, id) => db.getUserByIdentity(provider, id),
         porOpenId: (openId) => db.getUserByOpenId(openId),
         porEmail: (email) => db.getUserByEmailInsensitive(email),
       });
       if (decisao.acao === "recusar") {
         log.warn("oauth", "Facebook login recusado", { motivo: decisao.motivo });
-        return falha(decisao.motivo === "sem_email" ? "facebook_sem_email" : decisao.motivo === "email_ja_cadastrado" ? "facebook_email_existente" : "oauth_failed");
+        return falha(decisao.motivo === "sem_email" ? "facebook_sem_email" : "oauth_failed");
+      }
+      if (decisao.acao === "vincular") {
+        // Ja existe conta com esse e-mail: a pessoa prova que e dona entrando pelo metodo original; o vinculo e feito la.
+        log.info("oauth", "Facebook: conta existente, aguardando prova de posse para vincular");
+        res.clearCookie(FB_COOKIE, { path: "/api/auth/facebook" });
+        res.cookie(PEND_COOKIE, criarPendencia({ provider: "facebook", providerId: decisao.providerId, email: decisao.email }), { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 10 * 60 * 1000 });
+        return res.redirect("/login?vincular=facebook");
       }
       let userId: number;
       if (decisao.acao === "entrar") {
@@ -63,6 +72,7 @@ export function registrarLoginFacebook(app: Express, deps: {
       } else {
         const u = await db.createUserFromProvider({ openId: decisao.openId, email: decisao.email, name: decisao.name, loginMethod: "facebook" });
         userId = u.id;
+        await db.linkIdentity(userId, "facebook", decisao.providerId, decisao.email).catch(() => {});
       }
       const user = await db.getUserById(userId);
       if (!user) return falha("oauth_failed");

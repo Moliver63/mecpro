@@ -1203,6 +1203,13 @@ export async function runMigrations(): Promise<void> {
     } catch (err: any) {
       console.warn('[migrations] oauth_state_used skipped:', err?.message);
     }
+    // ── Contas unificadas: varios logins (Google, Facebook, TikTok) por usuario (aditiva) ──
+    try {
+      const { USER_IDENTITIES_SQL } = await import('../userIdentities');
+      await pool.query(USER_IDENTITIES_SQL);
+    } catch (err: any) {
+      console.warn('[migrations] user_identities skipped:', err?.message);
+    }
     // ── Google Ads: conta escolhida por projeto (aditiva) ──
     try {
       const { GOOGLE_PROJECT_ACCOUNTS_SQL } = await import('../googleOAuth');

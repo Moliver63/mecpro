@@ -4,6 +4,7 @@ import { assertCampaignEnriched } from "../basicCampaignDraft";
 import { parseDailyBudget } from "../../shared/dailyBudget";
 import { ajustarTextoGoogle } from "../../shared/googleAdsTexto";
 import { criarStateAds, montarUrlAutorizacaoAds, stateAdsValido, trocarAuthCode } from "../tiktokMarketingAuth";
+import { vincularPendencia, PEND_COOKIE } from "../userIdentities";
 import { descobrirContas, idsDeRecursos, cabecalhosGoogleAds, rotasEmOrdem, comRotas, somarMetricas, type RotaAcesso } from "../googleAdsAcesso";
 import { criarStateGoogle, lerStateGoogle, redirectUriGoogle, GOOGLE_PROJECT_ACCOUNTS_SQL } from "../googleOAuth";
 import { criarStateMeta, lerStateMeta, consumirStateMeta, redirectUriMeta, origensPermitidasMeta, validadeDoTokenMeta, prefixoDeToken, segredoDoStateMeta, OAUTH_STATE_USADO_SQL, OAUTH_STATE_REGISTRAR_SQL, OAUTH_STATE_LIMPEZA_SQL } from "../metaOAuth";
@@ -963,6 +964,14 @@ const authRouter = router({
         .setProtectedHeader({ alg: "HS256" }).setExpirationTime("7d")
         .sign(new TextEncoder().encode(ENV.JWT_SECRET));
       ctx.res.cookie("token", token, { httpOnly: true, secure: ENV.NODE_ENV === "production", sameSite: "lax", maxAge: 7 * 24 * 60 * 60 * 1000 });
+      // Contas unificadas: login pendente (ex.: Facebook) vira vínculo depois que a pessoa prova a posse com a senha.
+      try {
+        const pend = (ctx.req as any)?.cookies?.[PEND_COOKIE];
+        if (pend) {
+          const v = await vincularPendencia(pend, user as any, (uid, p) => db.linkIdentity(uid, p.provider, p.providerId, p.email));
+          if (v.vinculou) { ctx.res.clearCookie(PEND_COOKIE, { path: "/" }); log.auth("login", "Login vinculado à conta", { userId: (user as any).id, provider: v.provider }); }
+        }
+      } catch (e: any) { log.warn("auth", "Vínculo pendente não aplicado", { msg: String(e?.message).slice(0, 100) }); }
       const { passwordHash, ...safeUser } = user;
       return safeUser;
     }),

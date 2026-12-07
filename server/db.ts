@@ -134,6 +134,23 @@ export async function getUserByEmailInsensitive(email: string) {
   const r = await db.select().from(users).where(sql`lower(${users.email}) = ${String(email).toLowerCase()}`).limit(1);
   return r[0] ?? null;
 }
+export async function getUserByIdentity(provider: string, providerId: string) {
+  const pool = await getPool(); if (!pool) return null;
+  try {
+    const r = await pool.query(`SELECT "userId" FROM user_identities WHERE provider = $1 AND "providerId" = $2`, [provider, providerId]);
+    return r.rows[0] ? getUserById(r.rows[0].userId) : null;
+  } catch { return null; } // tabela ainda nao criada: segue sem identidades
+}
+/** Grava a identidade; false se ela ja pertence a OUTRA conta (nunca reassocia). */
+export async function linkIdentity(userId: number, provider: string, providerId: string, email?: string | null): Promise<boolean> {
+  const pool = await getPool(); if (!pool) return false;
+  const r = await pool.query(
+    `INSERT INTO user_identities ("userId", provider, "providerId", email) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (provider, "providerId") DO NOTHING RETURNING id`, [userId, provider, providerId, email ?? null]);
+  if (r.rowCount === 1) return true;
+  const dono = await pool.query(`SELECT "userId" FROM user_identities WHERE provider = $1 AND "providerId" = $2`, [provider, providerId]);
+  return dono.rows[0]?.userId === userId; // repetir o vinculo na mesma conta e idempotente
+}
 export async function touchUserSignIn(userId: number) {
   const db = await getDb(); if (!db) return;
   await db.update(users).set({ lastSignedIn: new Date() }).where(eq(users.id, userId));
