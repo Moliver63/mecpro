@@ -2,15 +2,15 @@
 import type { Express, Request, Response } from "express";
 import {
   FB_COOKIE, criarStateFacebook, lerStateFacebook, destinoSeguro, redirectUriFacebookLogin,
-  urlAutorizacaoFacebook, decidirLoginFacebook,
+  urlAutorizacaoFacebook, decidirLoginFacebook, credenciaisLoginFacebook, permissoesLoginFacebook,
 } from "./facebookLogin";
 
 export function registrarLoginFacebook(app: Express, deps: {
   db: any; log: any;
 }) {
   const { db, log } = deps;
-  const appId = () => process.env.META_APP_ID || process.env.FACEBOOK_APP_ID || "";
-  const appSecret = () => process.env.META_APP_SECRET || process.env.FACEBOOK_APP_SECRET || "";
+  const appId = () => credenciaisLoginFacebook().appId;
+  const appSecret = () => credenciaisLoginFacebook().appSecret;
   const appUrl = () => process.env.APP_URL || "https://www.mecproai.com";
   const cookieOpts = { httpOnly: true, secure: true, sameSite: "lax" as const, path: "/api/auth/facebook", maxAge: 10 * 60 * 1000 };
 
@@ -19,7 +19,7 @@ export function registrarLoginFacebook(app: Express, deps: {
     try {
       const { state, nonce } = criarStateFacebook(destinoSeguro(req.query.redirect, appUrl()));
       res.cookie(FB_COOKIE, nonce, cookieOpts);
-      return res.redirect(urlAutorizacaoFacebook(appId(), redirectUriFacebookLogin(), state));
+      return res.redirect(urlAutorizacaoFacebook(appId(), redirectUriFacebookLogin(), state, permissoesLoginFacebook()));
     } catch {
       return res.redirect("/login?error=oauth_not_configured"); // sem OAUTH_STATE_SECRET: falha fechada
     }
