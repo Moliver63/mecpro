@@ -180,9 +180,10 @@ export default function MetaIntegration() {
   const handleFacebookOAuth = async () => {
     setOauthLoading(true);
     try {
-      const REDIRECT_URI = window.location.origin + "/auth/meta/callback";
-      const result = await getMetaAuthUrl.mutateAsync({ redirectUri: REDIRECT_URI });
-      if (!result?.url) throw new Error("Não foi possível gerar a URL de autorização.");
+      // O endereço de retorno e o state assinado vêm do servidor.
+      const result = await getMetaAuthUrl.mutateAsync({});
+      if (!result?.url || !result?.state) throw new Error("Não foi possível gerar a URL de autorização.");
+      const allowedOrigins: string[] = [window.location.origin, ...((result as any).allowedOrigins ?? [])];
 
       const popup = window.open(result.url, "fb_oauth", "width=620,height=700,left=200,top=80");
       if (!popup) { toast.error("Popup bloqueado — permita popups para este site."); setOauthLoading(false); return; }
@@ -196,14 +197,16 @@ export default function MetaIntegration() {
       };
 
       const onMsg = async (e: MessageEvent) => {
-        if (e.origin !== window.location.origin) return;
+        // aceita a origem do painel e a variante com/sem www configurada no servidor
+        if (!allowedOrigins.includes(e.origin)) return;
         if (e.data?.type !== "META_OAUTH_CODE") return;
+        if (e.data?.state !== result.state) return; // mensagem de outra tentativa (outra aba): ignora
         if (settled) return;
         settled = true;
         cleanup();
         if (!popup.closed) popup.close();
         if (!e.data.code) { toast.error(e.data.error || "Autorização cancelada."); setOauthLoading(false); return; }
-        await exchangeMetaCode.mutateAsync({ code: e.data.code, redirectUri: REDIRECT_URI });
+        await exchangeMetaCode.mutateAsync({ code: e.data.code, state: result.state });
       };
       window.addEventListener("message", onMsg);
 

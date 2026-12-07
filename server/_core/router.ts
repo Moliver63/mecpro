@@ -4,6 +4,7 @@ import { assertCampaignEnriched } from "../basicCampaignDraft";
 import { parseDailyBudget } from "../../shared/dailyBudget";
 import { ajustarTextoGoogle } from "../../shared/googleAdsTexto";
 import { criarStateAds, montarUrlAutorizacaoAds, stateAdsValido, trocarAuthCode } from "../tiktokMarketingAuth";
+import { criarStateMeta, lerStateMeta, consumirStateMeta, redirectUriMeta, origensPermitidasMeta, validadeDoTokenMeta, prefixoDeToken, segredoDoStateMeta, OAUTH_STATE_USADO_SQL, OAUTH_STATE_REGISTRAR_SQL, OAUTH_STATE_LIMPEZA_SQL } from "../metaOAuth";
 import { escoposTikTok } from "../tiktokOAuth";
 import { prepararGaql, limitarResposta } from "../googleAdsGaql";
 import { extrairUrlDestino } from "../tiktokDestino";
@@ -4897,7 +4898,7 @@ const campaignsRouter = router({
         // Cria nova campanha
         log.info("meta", "Campaign payload debug", {
           accountId, objective: campaignObjective,
-          name: campaignName, tokenPrefix: token.slice(0, 20),
+          name: campaignName, tokenPrefix: prefixoDeToken(token),
         });
         const campData = await metaPost<any>(`${accountId}/campaigns`, {
           name:                  campaignName,
@@ -7691,8 +7692,9 @@ const integrationsRouter = router({
 
   // ── Meta OAuth — URL de autorização ────────────────────────────────────────
   getMetaAuthUrl: protectedProcedure
-    .input(z.object({ redirectUri: z.string() }))
-    .mutation(async ({ ctx, input }) => {
+    // redirectUri legado: ignorado. O endereço de retorno é configuração do servidor (spec PR A).
+    .input(z.object({ redirectUri: z.string().optional() }).optional())
+    .mutation(async ({ ctx }) => {
       // Busca App ID da integração do usuário ou do ambiente
       const integration = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null) as any;
       const appId = integration?.appId || process.env.META_APP_ID || process.env.FACEBOOK_APP_ID || "";
@@ -7709,26 +7711,53 @@ const integrationsRouter = router({
         "public_profile",
       ].join(",");
 
-      const state = Buffer.from(JSON.stringify({ userId: ctx.user.id, ts: Date.now() })).toString("base64url");
+      // state assinado (HMAC), do usuário, válido por 10 min e de uso único. Falha fechada sem o segredo.
+      if (!segredoDoStateMeta()) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A conexão por autorização ainda não foi habilitada neste servidor (falta OAUTH_STATE_SECRET)." });
+      }
+      const state = criarStateMeta(ctx.user.id);
+      const redirectUri = redirectUriMeta();
 
       const params = new URLSearchParams({
         client_id:     appId,
-        redirect_uri:  input.redirectUri,
+        redirect_uri:  redirectUri,
         scope,
         response_type: "code",
         state,
       });
 
-      return { url: `https://www.facebook.com/v20.0/dialog/oauth?${params.toString()}`, state };
+      return {
+        url: `https://www.facebook.com/v20.0/dialog/oauth?${params.toString()}`,
+        state,
+        // origens de onde a página de retorno pode falar com o painel (com e sem www)
+        allowedOrigins: origensPermitidasMeta(redirectUri),
+      };
     }),
 
   // ── Meta OAuth — Trocar code por token ───────────────────────────────────
   exchangeMetaCode: protectedProcedure
     .input(z.object({
       code:        z.string(),
-      redirectUri: z.string(),
+      state:       z.string(),
+      redirectUri: z.string().optional(), // legado: ignorado, o servidor usa o próprio
     }))
     .mutation(async ({ ctx, input }) => {
+      // 0. state: assinado, do mesmo usuário, recente e de uso único (antes de gastar o code).
+      const lido = lerStateMeta(input.state, ctx.user.id);
+      if (!lido.ok) {
+        log.warn("meta-oauth", "state recusado", { userId: ctx.user.id, motivo: lido.motivo });
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Autorização expirada ou inválida. Clique em conectar de novo." });
+      }
+      const pool = await getPool();
+      if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível." });
+      await pool.query(OAUTH_STATE_USADO_SQL);
+      const primeiroUso = await consumirStateMeta(lido.hash, async (h) => (await pool.query(OAUTH_STATE_REGISTRAR_SQL, [h])).rowCount === 1);
+      if (!primeiroUso) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Esta autorização já foi usada. Clique em conectar de novo." });
+      }
+      pool.query(OAUTH_STATE_LIMPEZA_SQL).catch(() => {});
+      const redirectUri = redirectUriMeta();
+
       const integration = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null) as any;
       const appId     = integration?.appId     || process.env.META_APP_ID     || process.env.FACEBOOK_APP_ID     || "";
       const appSecret = integration?.appSecret || process.env.META_APP_SECRET || process.env.FACEBOOK_APP_SECRET || "";
@@ -7739,8 +7768,8 @@ const integrationsRouter = router({
       const tokenRes = await fetch(
         `https://graph.facebook.com/v20.0/oauth/access_token?` +
         `client_id=${appId}&client_secret=${appSecret}` +
-        `&redirect_uri=${encodeURIComponent(input.redirectUri)}` +
-        `&code=${input.code}`,
+        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+        `&code=${encodeURIComponent(input.code)}`,
         { signal: AbortSignal.timeout(15000) }
       );
       const tokenData: any = await tokenRes.json();
@@ -7757,7 +7786,19 @@ const integrationsRouter = router({
       );
       const longData: any = await longRes.json();
       const longToken  = longData.access_token || shortToken;
-      const expiresIn  = longData.expires_in   || 5184000; // 60 dias padrão
+      // Validade: o que a Meta informou; senão debug_token; senão desconhecida (null). Nunca 60 dias inventados.
+      let debugExpiresAt: unknown;
+      if (!(typeof longData.expires_in === "number" && longData.expires_in > 0)) {
+        try {
+          const dbgRes = await fetch(
+            `https://graph.facebook.com/v20.0/debug_token?input_token=${encodeURIComponent(longToken)}` +
+            `&access_token=${appId}|${appSecret}`,
+            { signal: AbortSignal.timeout(8000) }
+          );
+          debugExpiresAt = ((await dbgRes.json()) as any)?.data?.expires_at;
+        } catch { /* sem resposta: prazo fica desconhecido */ }
+      }
+      const tokenExpiry = validadeDoTokenMeta(longData.expires_in, debugExpiresAt);
 
       // 3. Buscar dados do usuário (nome, páginas, contas de anúncio)
       const meRes = await fetch(
@@ -7805,13 +7846,13 @@ const integrationsRouter = router({
         });
       }
 
-      const tokenExpiry = new Date(Date.now() + expiresIn * 1000);
       await db.upsertApiIntegration({
         userId:         ctx.user.id,
         provider:       "meta",
         accessToken:    longToken,
         adAccountId:    chosenAccountId,
-        tokenExpiresAt: tokenExpiry,
+        // null explícito: reautorizar com validade desconhecida não pode manter a validade antiga
+        tokenExpiresAt: (tokenExpiry ?? null) as any,
       });
 
       log.info("meta-oauth", "Token Meta salvo via OAuth", {
@@ -7819,7 +7860,7 @@ const integrationsRouter = router({
         userName:    meData.name,
         adAccounts:  adAccounts.length,
         pages:       pages.length,
-        tokenExpiresAt: tokenExpiry.toISOString(),
+        tokenExpiresAt: tokenExpiry ? tokenExpiry.toISOString() : null,
       });
 
       return {
@@ -7828,8 +7869,8 @@ const integrationsRouter = router({
         userId:     meData.id,
         adAccounts,
         pages,
-        tokenExpiresAt: tokenExpiry.toISOString(),
-        tokenPrefix: longToken.slice(0, 8) + "...",
+        tokenExpiresAt: tokenExpiry ? tokenExpiry.toISOString() : null,
+        tokenPrefix: prefixoDeToken(longToken) + "...",
       };
     }),
 
