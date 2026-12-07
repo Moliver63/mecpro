@@ -1203,6 +1203,13 @@ export async function runMigrations(): Promise<void> {
     } catch (err: any) {
       console.warn('[migrations] oauth_state_used skipped:', err?.message);
     }
+    // ── Google Ads: conta escolhida por projeto (aditiva) ──
+    try {
+      const { GOOGLE_PROJECT_ACCOUNTS_SQL } = await import('../googleOAuth');
+      await pool.query(GOOGLE_PROJECT_ACCOUNTS_SQL);
+    } catch (err: any) {
+      console.warn('[migrations] google_project_accounts skipped:', err?.message);
+    }
     // ── Programa de parceiros (comissao sobre mensalidade) — aditiva, nao derruba o boot ──
     try {
       const { AFFILIATES_MIGRATION } = await import('../affiliates');

@@ -4,6 +4,8 @@ import { assertCampaignEnriched } from "../basicCampaignDraft";
 import { parseDailyBudget } from "../../shared/dailyBudget";
 import { ajustarTextoGoogle } from "../../shared/googleAdsTexto";
 import { criarStateAds, montarUrlAutorizacaoAds, stateAdsValido, trocarAuthCode } from "../tiktokMarketingAuth";
+import { descobrirContas, idsDeRecursos, cabecalhosGoogleAds, rotasEmOrdem, comRotas, somarMetricas, type RotaAcesso } from "../googleAdsAcesso";
+import { criarStateGoogle, lerStateGoogle, redirectUriGoogle, GOOGLE_PROJECT_ACCOUNTS_SQL } from "../googleOAuth";
 import { criarStateMeta, lerStateMeta, consumirStateMeta, redirectUriMeta, origensPermitidasMeta, validadeDoTokenMeta, prefixoDeToken, segredoDoStateMeta, OAUTH_STATE_USADO_SQL, OAUTH_STATE_REGISTRAR_SQL, OAUTH_STATE_LIMPEZA_SQL } from "../metaOAuth";
 import { escoposTikTok } from "../tiktokOAuth";
 import { prepararGaql, limitarResposta } from "../googleAdsGaql";
@@ -7687,6 +7689,47 @@ const notificationsRouter = router({
 });
 
 // ============ INTEGRATIONS ROUTER ============
+
+// ── Google Ads: acesso direto ou via gerente (spec 2026-12-07, Google) ───────
+async function assertDonoEstrito(userId: number, projectId: number) {
+  // Admin NAO liga conta a projeto alheio: so o dono.
+  const proj = await db.getProjectById(projectId);
+  if (!proj || (proj as any).userId !== userId) throw new TRPCError({ code: "NOT_FOUND", message: "Projeto não encontrado." });
+}
+
+async function googleAdsFetchRota(path: string, body: unknown, accessToken: string, devToken: string, customerId: string, rota: RotaAcesso | null) {
+  const resp = await fetch(buildGoogleAdsUrl(customerId, path), {
+    method: "POST",
+    headers: cabecalhosGoogleAds({ accessToken, developerToken: devToken, rota }),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => `HTTP ${resp.status}`);
+    throw new Error(`Google Ads API error [${path}] HTTP ${resp.status}: ${text.slice(0, 300)}`);
+  }
+  return await resp.json() as any;
+}
+
+async function contasGoogleDoUsuario(userId: number) {
+  const _d = await getDb();
+  const [integration] = await _d!.select().from(integrations)
+    .where(and(eq(integrations.userId, userId), eq(integrations.provider, "google"), eq(integrations.isActive, 1)));
+  if (!integration) throw new TRPCError({ code: "NOT_FOUND", message: "Autorize o Google Ads primeiro." });
+  const accessToken = await getGoogleAccessToken(integration as any);
+  const devToken = String((integration as any).developerToken ?? process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "");
+  const resultado = await descobrirContas({
+    listarAcessiveis: async () => {
+      const r = await fetch(urlListarContasAcessiveis(), { headers: cabecalhosGoogleAds({ accessToken, developerToken: devToken }), signal: AbortSignal.timeout(15000) });
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`listAccessibleCustomers HTTP ${r.status}: ${JSON.stringify(j?.error ?? j).slice(0, 200)}`);
+      return idsDeRecursos(j.resourceNames ?? j.resource_names);
+    },
+    consultar: async (id, login, gaql) => (await googleAdsFetchRota("googleAds:search", { query: gaql }, accessToken, devToken, id, login ? { tipo: "mcc", loginCustomerId: login } : { tipo: "direto" })).results ?? [],
+  });
+  return { ...resultado, accessToken, devToken };
+}
+
 const integrationsRouter = router({
   list: protectedProcedure.query(({ ctx }) => db.listApiIntegrations(ctx.user.id)),
 
@@ -8278,40 +8321,57 @@ const integrationsRouter = router({
 
   // ── Google Ads OAuth — gera URL de autorização ──────────────────────────
   getGoogleAdsAuthUrl: protectedProcedure
-    .input(z.object({ redirectUri: z.string() }))
-    .query(({ ctx, input }) => {
+    // redirectUri legado: ignorado. O retorno é configuração do servidor; o projeto de origem vai no state assinado.
+    .input(z.object({ redirectUri: z.string().optional(), projectId: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
       const clientId = process.env.GOOGLE_ADS_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || "";
       if (!clientId) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Google Ads OAuth não configurado (GOOGLE_ADS_CLIENT_ID ausente)." });
       }
-
-      const scope = [
-        "https://www.googleapis.com/auth/adwords",
-        "https://www.googleapis.com/auth/userinfo.email",
-      ].join(" ");
-
-      const state = Buffer.from(JSON.stringify({ userId: ctx.user.id, ts: Date.now() })).toString("base64url");
+      await assertDonoEstrito(ctx.user.id, input.projectId);
+      let state: string;
+      try { state = criarStateGoogle(ctx.user.id, input.projectId); }
+      catch { throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Conexão por autorização indisponível: OAUTH_STATE_SECRET não configurado no servidor." }); }
 
       const params = new URLSearchParams({
         client_id:     clientId,
-        redirect_uri:  input.redirectUri,
+        redirect_uri:  redirectUriGoogle(),
         response_type: "code",
-        scope,
-        access_type:   "offline",       // gera refresh_token
-        prompt:        "consent",        // força consentimento p/ garantir refresh_token
+        scope: ["https://www.googleapis.com/auth/adwords", "https://www.googleapis.com/auth/userinfo.email"].join(" "),
+        access_type:   "offline",
+        prompt:        "consent",
         state,
       });
-
-      return { url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`, state };
+      return { url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`, state, projectId: input.projectId, allowedOrigins: origensPermitidasMeta(redirectUriGoogle()) };
     }),
 
   // ── Google Ads OAuth — troca code por refresh_token ─────────────────────
   exchangeGoogleAdsCode: protectedProcedure
     .input(z.object({
       code:        z.string(),
-      redirectUri: z.string(),
+      state:       z.string(),
+      redirectUri: z.string().optional(), // legado: ignorado
     }))
     .mutation(async ({ ctx, input }) => {
+      const lidoG = lerStateGoogle(input.state, ctx.user.id);
+      if (!lidoG.ok) {
+        log.warn("google-oauth", "state recusado", { userId: ctx.user.id, motivo: lidoG.motivo });
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Autorização expirada ou inválida. Clique em Conectar Google Ads de novo." });
+      }
+      await assertDonoEstrito(ctx.user.id, lidoG.projectId);
+      const poolG = await getPool();
+      if (!poolG) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível." });
+      const registrarG = async (h: string) => {
+        try { return (await poolG.query(OAUTH_STATE_REGISTRAR_SQL, [h])).rowCount === 1; }
+        catch (e: any) {
+          if (e?.code !== "42P01") throw e;
+          await poolG.query(OAUTH_STATE_USADO_SQL).catch(() => {});
+          return (await poolG.query(OAUTH_STATE_REGISTRAR_SQL, [h])).rowCount === 1;
+        }
+      };
+      if (!(await consumirStateMeta(lidoG.hash, registrarG))) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Esta autorização já foi usada. Clique em Conectar Google Ads de novo." });
+      }
       const clientId     = process.env.GOOGLE_ADS_CLIENT_ID     || process.env.GOOGLE_CLIENT_ID     || "";
       const clientSecret = process.env.GOOGLE_ADS_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET || "";
 
@@ -8327,7 +8387,7 @@ const integrationsRouter = router({
           code:          input.code,
           client_id:     clientId,
           client_secret: clientSecret,
-          redirect_uri:  input.redirectUri,
+          redirect_uri:  redirectUriGoogle(),
           grant_type:    "authorization_code",
         }).toString(),
       });
@@ -8373,7 +8433,8 @@ const integrationsRouter = router({
 
       // 3. Salvar integração com refresh_token
       //    Customer ID fica pendente de seleção pelo usuário (vários disponíveis)
-      const primaryCustomerId = customerIds[0] || "";
+      // Nunca assumir a primeira conta: só segue automático se houver exatamente uma; senão o usuário escolhe no painel.
+      const primaryCustomerId = customerIds.length === 1 ? customerIds[0] : "";
       const _drz = await getDb();
       if (!_drz) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB indisponível" });
 
@@ -8420,8 +8481,53 @@ const integrationsRouter = router({
         refreshToken:      refreshToken.slice(0, 10) + "...",
         customerIds,
         primaryCustomerId,
+        projectId:         lidoG.projectId,
         hasDevToken:       !!devToken,
       };
+    }),
+
+  // Contas Google Ads que o usuário consegue usar (acesso direto ou via gerente), sem tokens na resposta.
+  googleAdsListAccounts: protectedProcedure
+    .input(z.object({ projectId: z.number().int().positive() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDonoEstrito(ctx.user.id, input.projectId);
+      const r = await contasGoogleDoUsuario(ctx.user.id);
+      return { contas: r.contas.map((c) => ({ id: c.id, nome: c.nome, acesso: c.rotas[0].tipo === "direto" ? "direto" : "gerente" })), avisos: r.avisos };
+    }),
+
+  // Vincula a conta escolhida ao projeto. A rota é recalculada no servidor; o navegador só diz qual conta.
+  googleAdsSelectAccount: protectedProcedure
+    .input(z.object({ projectId: z.number().int().positive(), customerId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDonoEstrito(ctx.user.id, input.projectId);
+      const id = input.customerId.replace(/\D/g, "");
+      const r = await contasGoogleDoUsuario(ctx.user.id);
+      const conta = r.contas.find((c) => c.id === id);
+      if (!conta) throw new TRPCError({ code: "BAD_REQUEST", message: "Essa conta não está entre as contas que você autorizou." });
+      const rota = rotasEmOrdem(conta)[0];
+      const pool = await getPool();
+      if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível." });
+      await pool.query(GOOGLE_PROJECT_ACCOUNTS_SQL).catch(() => {});
+      await pool.query(
+        `INSERT INTO google_project_accounts ("projectId","userId","customerId","customerName","loginCustomerId")
+         VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT ("projectId") DO UPDATE SET "userId"=$2,"customerId"=$3,"customerName"=$4,"loginCustomerId"=$5,"updatedAt"=NOW()`,
+        [input.projectId, ctx.user.id, conta.id, conta.nome, rota.tipo === "mcc" ? rota.loginCustomerId : null],
+      );
+      return { projectId: input.projectId, customerId: conta.id, nome: conta.nome, acesso: rota.tipo === "direto" ? "direto" : "gerente" };
+    }),
+
+  googleAdsProjectAccount: protectedProcedure
+    .input(z.object({ projectId: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      await assertDonoEstrito(ctx.user.id, input.projectId);
+      const pool = await getPool();
+      if (!pool) return null;
+      try {
+        const r = await pool.query(`SELECT "customerId","customerName","loginCustomerId" FROM google_project_accounts WHERE "projectId"=$1 AND "userId"=$2`, [input.projectId, ctx.user.id]);
+        const l = r.rows[0];
+        return l ? { customerId: l.customerId, nome: l.customerName, acesso: l.loginCustomerId ? "gerente" : "direto" } : null;
+      } catch { return null; }
     }),
 
     upsertGoogle: protectedProcedure
@@ -11502,9 +11608,31 @@ const unifiedRouter = router({
     }),
 
   googleMetrics: protectedProcedure
-    .input(z.object({ period: z.enum(["7d","30d","90d"]).default("30d") }))
+    .input(z.object({ period: z.enum(["7d","30d","90d"]).default("30d"), projectId: z.number().int().positive().optional() }))
     .mutation(async ({ ctx, input }) => {
       const userId = (ctx as any).user?.id;
+      // Projeto com conta Google escolhida pelo painel: usa a conta e a rota dele (direta sem login-customer-id).
+      if (input.projectId) {
+        await assertDonoEstrito(userId, input.projectId);
+        const poolP = await getPool();
+        const lnk = poolP ? await poolP.query(`SELECT "customerId","loginCustomerId" FROM google_project_accounts WHERE "projectId"=$1 AND "userId"=$2`, [input.projectId, userId]).then((r: any) => r.rows[0]).catch(() => null) : null;
+        if (lnk) {
+          const _dp = await getDb();
+          const [integ] = await _dp!.select().from(integrations).where(and(eq(integrations.userId, userId), eq(integrations.provider, "google"), eq(integrations.isActive, 1)));
+          if (!integ) throw new TRPCError({ code: "NOT_FOUND", message: "Integração Google não configurada" });
+          const accessToken = await getGoogleAccessToken(integ as any);
+          const devToken = String((integ as any).developerToken ?? process.env.GOOGLE_ADS_DEVELOPER_TOKEN ?? "");
+          const salva: RotaAcesso = lnk.loginCustomerId ? { tipo: "mcc", loginCustomerId: lnk.loginCustomerId } : { tipo: "direto" };
+          const rotas = rotasEmOrdem({ id: lnk.customerId, nome: "", rotas: lnk.loginCustomerId ? [{ tipo: "direto" }, salva] : [salva] }, salva);
+          const dias = input.period === "7d" ? 7 : input.period === "30d" ? 30 : 90;
+          const consulta = `SELECT campaign.id, metrics.impressions, metrics.clicks, metrics.cost_micros FROM campaign WHERE segments.date BETWEEN '${daysAgo(dias)}' AND '${today()}' LIMIT 100`;
+          const { resultado } = await comRotas(rotas, (rota) => googleAdsFetchRota("googleAds:search", { query: consulta }, accessToken, devToken, lnk.customerId, rota));
+          const rowsP = resultado.results || [];
+          const m = somarMetricas(rowsP);
+          return { campaigns: rowsP.length, spend: m.gasto, impressions: m.impressoes, clicks: m.cliques,
+            cpc: m.cliques > 0 ? m.gasto / m.cliques : 0, cpm: m.impressoes > 0 ? (m.gasto / m.impressoes) * 1000 : 0, ctr: m.impressoes > 0 ? m.cliques / m.impressoes : 0 };
+        }
+      }
       const _drz = await getDb();
       const [integration] = await _drz!.select().from(integrations)
         .where(and(eq(integrations.userId, userId), eq(integrations.provider, "google"), eq(integrations.isActive, 1)));

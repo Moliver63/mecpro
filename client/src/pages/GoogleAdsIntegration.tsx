@@ -43,61 +43,50 @@ export default function GoogleAdsIntegration() {
     onError: (e) => toast.error("Token inválido: " + e.message),
   });
 
-  // ── OAuth automático ───────────────────────────────────────────────────
+  // ── Conectar Google Ads (um botão): autoriza, volta ao painel e escolhe a conta do projeto ──
   const [oauthLoading, setOauthLoading] = useState(false);
-  const [oauthResult, setOauthResult] = useState<any>(null);
-
+  const [contas, setContas] = useState<{ id: string; nome: string; acesso: "direto" | "gerente" }[] | null>(null);
+  const [avisos, setAvisos] = useState<string[]>([]);
+  const projetoDaUrl = Number(new URLSearchParams(typeof window !== "undefined" ? window.location.search : "").get("projectId")) || 0;
+  const { data: projetos } = (trpc as any).projects?.list?.useQuery?.(undefined, { retry: false }) ?? { data: undefined };
+  const [projectId, setProjectId] = useState<number>(projetoDaUrl);
+  const vinculo = (trpc as any).integrations?.googleAdsProjectAccount?.useQuery?.({ projectId }, { enabled: projectId > 0, retry: false }) ?? { data: null, refetch: () => {} };
   const getAuthUrl = (trpc as any).integrations?.getGoogleAdsAuthUrl?.useQuery?.(
-    { redirectUri: typeof window !== "undefined" ? window.location.origin + "/auth/google/callback" : "" },
-    { enabled: false }
+    { projectId: projectId || 1 }, { enabled: false }
   ) ?? { data: null, refetch: () => Promise.resolve({ data: null }) };
-
+  const listarContas = (trpc as any).integrations?.googleAdsListAccounts?.useMutation?.({
+    onSuccess: (d: any) => { setContas(d.contas); setAvisos(d.avisos ?? []); setOauthLoading(false); },
+    onError: (e: any) => { toast.error("✕ " + e.message); setOauthLoading(false); },
+  });
+  const escolherConta = (trpc as any).integrations?.googleAdsSelectAccount?.useMutation?.({
+    onSuccess: (d: any) => { toast.success(`◎ Conta ${d.nome} (${d.customerId}) ligada ao projeto.`); setContas(null); vinculo.refetch?.(); refetch(); },
+    onError: (e: any) => toast.error("✕ " + e.message),
+  });
   const exchangeCode = (trpc as any).integrations?.exchangeGoogleAdsCode?.useMutation?.({
-    onSuccess: (data: any) => {
-      setOauthResult(data);
-      setOauthLoading(false);
-      toast.success(`◎ Google Ads conectado! ${data.customerIds?.length || 0} conta(s) disponível(is).`);
-      refetch();
-    },
-    onError: (e: any) => {
-      toast.error("✕ " + e.message);
-      setOauthLoading(false);
-    },
+    onSuccess: () => { refetch(); listarContas?.mutate({ projectId }); },
+    onError: (e: any) => { toast.error("✕ " + e.message); setOauthLoading(false); },
   }) ?? { mutate: () => {}, isPending: false };
 
   const handleGoogleOAuth = async () => {
+    if (!projectId) { toast.error("Escolha o projeto que vai usar esta conta."); return; }
     setOauthLoading(true);
     try {
-      const REDIRECT_URI = window.location.origin + "/auth/google/callback";
-      const result = await getAuthUrl.refetch();
-      const url = (result.data as any)?.url;
-      if (!url) throw new Error("Não foi possível gerar a URL de autorização.");
-
-      const popup = window.open(url, "google_oauth", "width=600,height=700,left=200,top=100");
+      const result: any = (await getAuthUrl.refetch()).data;
+      if (!result?.url || !result?.state) throw new Error("Não foi possível gerar a URL de autorização.");
+      const origens: string[] = [window.location.origin, ...(result.allowedOrigins ?? [])];
+      const popup = window.open(result.url, `google_oauth_${String(result.state).slice(-8)}`, "width=600,height=700,left=200,top=100");
       if (!popup) throw new Error("Popup bloqueado. Permita popups e tente novamente.");
 
       const listener = (ev: MessageEvent) => {
-        if (ev.origin !== window.location.origin) return;
+        if (!origens.includes(ev.origin)) return;
         if (ev.data?.type !== "GOOGLE_ADS_OAUTH_CODE") return;
+        if (ev.data?.state !== result.state) return; // outra tentativa em outra aba
         window.removeEventListener("message", listener);
-
-        if (ev.data.error) {
-          toast.error("✕ Autorização negada: " + ev.data.error);
-          setOauthLoading(false);
-          return;
-        }
-        if (ev.data.code) {
-          exchangeCode.mutate({ code: ev.data.code, redirectUri: REDIRECT_URI });
-        }
+        if (ev.data.error) { toast.error("✕ Autorização negada: " + ev.data.error); setOauthLoading(false); return; }
+        if (ev.data.code) exchangeCode.mutate({ code: ev.data.code, state: result.state });
       };
       window.addEventListener("message", listener);
-
-      // Timeout de 3 minutos
-      setTimeout(() => {
-        window.removeEventListener("message", listener);
-        if (!popup.closed) popup.close();
-        setOauthLoading(false);
-      }, 180000);
+      setTimeout(() => { window.removeEventListener("message", listener); if (!popup.closed) popup.close(); setOauthLoading(false); }, 180000);
     } catch (e: any) {
       toast.error("✕ " + e.message);
       setOauthLoading(false);
@@ -182,11 +171,21 @@ export default function GoogleAdsIntegration() {
           boxShadow: "0 4px 20px rgba(26,115,232,0.25)",
         }}>
           <div style={{ color: "white", fontSize: 16, fontWeight: 800, marginBottom: 4 }}>
-            ⚡ Conectar com um clique
+            Conectar Google Ads
           </div>
           <div style={{ color: "rgba(255,255,255,0.85)", fontSize: 12, marginBottom: 14, lineHeight: 1.5 }}>
-            Autoriza automaticamente: refresh token, developer token e lista de Customer IDs acessíveis.
+            Autorize com o e-mail que já acessa a conta de anúncios. Não precisa de MCC, token nem app próprio.
           </div>
+          <select value={projectId || ""} onChange={(e) => setProjectId(Number(e.target.value) || 0)}
+            style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: "none", marginBottom: 10, fontSize: 13 }}>
+            <option value="">Escolha o projeto</option>
+            {((projetos as any[]) ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name ?? `Projeto ${p.id}`}</option>)}
+          </select>
+          {(vinculo as any).data && (
+            <div style={{ color: "white", fontSize: 12, marginBottom: 10 }}>
+              Conta deste projeto: {(vinculo as any).data.nome} ({(vinculo as any).data.customerId}) · acesso {(vinculo as any).data.acesso}
+            </div>
+          )}
           <button
             onClick={handleGoogleOAuth}
             disabled={oauthLoading}
@@ -204,9 +203,17 @@ export default function GoogleAdsIntegration() {
             </svg>
             {oauthLoading ? "Aguardando autorização..." : existingGoogle ? "Reconectar com Google" : "Conectar com Google"}
           </button>
-          {oauthResult?.customerIds?.length > 0 && (
-            <div style={{ marginTop: 12, padding: "10px 14px", background: "rgba(255,255,255,0.15)", borderRadius: 8, fontSize: 11, color: "white" }}>
-              ◎ {oauthResult.customerIds.length} conta(s) detectada(s) · Principal: <code>{oauthResult.primaryCustomerId}</code>
+          {contas && (
+            <div style={{ background: "white", borderRadius: 10, padding: 12, marginTop: 12 }}>
+              <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Escolha a conta deste projeto</div>
+              {contas.length === 0 && <div style={{ fontSize: 12, color: "#64748b" }}>Nenhuma conta de anúncios encontrada para este e-mail.</div>}
+              {contas.map((c) => (
+                <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0", borderTop: "1px solid #e2e8f0" }}>
+                  <span style={{ fontSize: 13 }}>{c.nome} · {c.id} <em style={{ color: "#64748b" }}>({c.acesso === "direto" ? "acesso direto" : "via gerente"})</em></span>
+                  <button style={btn("#1a73e8")} onClick={() => escolherConta?.mutate({ projectId, customerId: c.id })}>Usar</button>
+                </div>
+              ))}
+              {avisos.length > 0 && <div style={{ fontSize: 11, color: "#92400e", marginTop: 6 }}>{avisos.length} conta(s) não puderam ser lidas.</div>}
             </div>
           )}
         </div>

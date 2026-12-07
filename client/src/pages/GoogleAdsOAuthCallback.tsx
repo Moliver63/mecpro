@@ -9,6 +9,13 @@ export default function GoogleAdsOAuthCallback() {
   const [status, setStatus] = useState<"processing" | "success" | "error">("processing");
   const [msg, setMsg] = useState("Processando autorização Google...");
 
+  // O retorno pode cair em mecproai.com ou www.mecproai.com; avisa as duas origens (nunca "*").
+  const enviar = (msg: unknown) => {
+    const origem = window.location.origin;
+    const par = origem.includes("://www.") ? origem.replace("://www.", "://") : origem.replace("://", "://www.");
+    for (const o of new Set([origem, par])) { try { window.opener?.postMessage(msg, o); } catch { /* origem diferente: ignora */ } }
+  };
+
   useEffect(() => {
     const params    = new URLSearchParams(window.location.search);
     const code      = params.get("code");
@@ -19,10 +26,7 @@ export default function GoogleAdsOAuthCallback() {
     if (error) {
       setStatus("error");
       setMsg(errorDesc || "Autorização negada pelo Google.");
-      window.opener?.postMessage(
-        { type: "GOOGLE_OAUTH_CODE", code: null, error },
-        window.location.origin
-      );
+      enviar({ type: "GOOGLE_ADS_OAUTH_CODE", code: null, state, error });
       setTimeout(() => window.close(), 2000);
       return;
     }
@@ -30,10 +34,7 @@ export default function GoogleAdsOAuthCallback() {
     if (code) {
       setStatus("success");
       setMsg("Autorização concluída! Fechando...");
-      window.opener?.postMessage(
-        { type: "GOOGLE_OAUTH_CODE", code, state },
-        window.location.origin
-      );
+      enviar({ type: "GOOGLE_ADS_OAUTH_CODE", code, state });
       setTimeout(() => window.close(), 1500);
       return;
     }
