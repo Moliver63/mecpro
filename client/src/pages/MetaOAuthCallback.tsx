@@ -16,12 +16,21 @@ export default function MetaOAuthCallback() {
     const code   = params.get("code");
     const error  = params.get("error");
     const errorDesc = params.get("error_description");
+    const state  = params.get("state");
+
+    // O painel pode ter sido aberto com ou sem "www": avisa as duas origens, nunca "*".
+    const host = window.location.hostname;
+    const outroHost = host.startsWith("www.") ? host.slice(4) : "www." + host;
+    const semVariante = host === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(host);
+    const origens = [window.location.origin];
+    if (!semVariante) origens.push(`${window.location.protocol}//${outroHost}${window.location.port ? ":" + window.location.port : ""}`);
+    const avisarPai = (msg: Record<string, unknown>) => origens.forEach((o) => window.opener?.postMessage(msg, o));
 
     if (error) {
       setStatus("error");
       setMsg(errorDesc || "Autorização negada pelo Facebook.");
       // Notifica janela pai
-      window.opener?.postMessage({ type: "META_OAUTH_CODE", code: null, error }, window.location.origin);
+      avisarPai({ type: "META_OAUTH_CODE", code: null, error, state });
       setTimeout(() => window.close(), 2000);
       return;
     }
@@ -30,7 +39,7 @@ export default function MetaOAuthCallback() {
       setStatus("success");
       setMsg("Autorização concluída! Fechando...");
       // Envia code para a janela pai
-      window.opener?.postMessage({ type: "META_OAUTH_CODE", code }, window.location.origin);
+      avisarPai({ type: "META_OAUTH_CODE", code, state });
       setTimeout(() => window.close(), 1500);
       return;
     }

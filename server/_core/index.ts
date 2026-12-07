@@ -647,7 +647,7 @@ app.get('/api/diag/meta', async (req, res) => {
         tokenExpiry:  intg.tokenExpiresAt,
         tokenExpired: intg.tokenExpiresAt ? new Date() > new Date(intg.tokenExpiresAt) : false,
         tokenLen:     token?.length || 0,
-        tokenPreview: token ? token.slice(0, 15) + '...' : 'none',
+        tokenPreview: token ? token.slice(0, 10) + '...' : 'none',
       };
 
       if (token) {
