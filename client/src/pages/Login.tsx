@@ -24,6 +24,7 @@ export default function Login() {
     } catch { /* silencioso */ } finally { setResending(false); }
   };
   const [loading, setLoading] = useState(false);
+  const [vincularFacebook, setVincularFacebook] = useState(false);
 
   // Verificar erro OAuth na URL
   useEffect(() => {
@@ -31,7 +32,7 @@ export default function Login() {
     if (p.get("error") === "oauth_failed") setError("Falha na autenticação. Tente novamente.");
     if (p.get("error") === "facebook_negado") setError("Você cancelou o login com Facebook.");
     if (p.get("error") === "facebook_sem_email") setError("O Facebook não informou seu e-mail. Entre com e-mail e senha ou com Google.");
-    if (p.get("vincular") === "facebook") setError("Encontramos sua conta MECPro com o e-mail do seu Facebook. Entre agora com e-mail e senha ou com Google, e o login com Facebook será vinculado à mesma conta.");
+    if (p.get("vincular") === "facebook") setVincularFacebook(true);
   }, []);
 
   const login = trpc.auth.login.useMutation({
@@ -105,6 +106,21 @@ export default function Login() {
                     {resending ? "Enviando…" : "Reenviar link de verificação →"}
                   </button>
                 )}
+              </div>
+            )}
+            {vincularFacebook && (
+              <div style={{ background:"rgba(10,132,255,0.06)", border:"1.5px solid rgba(10,132,255,0.28)", borderRadius:12, padding:"16px 18px", marginBottom:20 }}>
+                <div style={{ fontSize:14, fontWeight:800, color:"var(--black)", marginBottom:6 }}>Vincular seu Facebook a esta conta</div>
+                <p style={{ fontSize:13, color:"var(--muted)", lineHeight:1.5, margin:"0 0 12px" }}>
+                  Já existe uma conta MECPro com o e-mail do seu Facebook. Confirme que ela é sua com um clique e o Facebook passa a entrar nela.
+                </p>
+                <a href={googleHref}
+                  style={{ display:"block", textAlign:"center", padding:"11px 20px", background:"var(--black)", color:"white", borderRadius:10, textDecoration:"none", fontSize:14, fontWeight:600 }}>
+                  Confirmar com Google
+                </a>
+                <p style={{ fontSize:12, color:"var(--muted)", margin:"10px 0 0" }}>
+                  Prefere e-mail e senha? Entre abaixo e o vínculo é feito do mesmo jeito. Vale por 10 minutos.
+                </p>
               </div>
             )}
             {error && (
