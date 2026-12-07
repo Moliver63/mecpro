@@ -148,6 +148,7 @@ import { resolverModeloCloudflare } from '../ai-providers/cloudflareWorkersAI';
 import { encerrarSessao } from '../authSession';
 import express, { type Request, Response, NextFunction } from 'express';
 import cookieParser from 'cookie-parser';
+import { registrarLoginFacebook } from '../facebookLoginRoutes.js';
 import { createExpressMiddleware } from '@trpc/server/adapters/express';
 import publicApiRouter from '../publicApi';
 import oauthRouter from '../oauthServer';
@@ -1331,8 +1332,8 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
 }
 
 // ─── Login com Facebook ───────────────────────────────────
-import('../facebookLoginRoutes.js').then(({ registrarLoginFacebook }) => registrarLoginFacebook(app, { db, log }))
-  .catch((e) => log.warn('server', 'Login Facebook não registrado: ' + e?.message));
+// Registro síncrono: tem de vir antes do catch-all do site (no fim do arquivo), senão o site responde no lugar da rota.
+registrarLoginFacebook(app, { db, log });
 
 // ─── Meta upload media ────────────────────────────────────
 // ── Upload multipart (imagem + vídeo) — sem limite de base64 ──────────────
