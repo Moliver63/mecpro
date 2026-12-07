@@ -1196,6 +1196,13 @@ export async function runMigrations(): Promise<void> {
     } catch (err: any) {
       console.warn('[migrations] sales tables skipped:', err?.message);
     }
+    // ── OAuth Meta: state de uso unico (aditiva) ──
+    try {
+      const { OAUTH_STATE_USADO_SQL } = await import('../metaOAuth');
+      await pool.query(OAUTH_STATE_USADO_SQL);
+    } catch (err: any) {
+      console.warn('[migrations] oauth_state_used skipped:', err?.message);
+    }
     // ── Programa de parceiros (comissao sobre mensalidade) — aditiva, nao derruba o boot ──
     try {
       const { AFFILIATES_MIGRATION } = await import('../affiliates');

@@ -111,3 +111,21 @@ test("fonte: o painel envia o state e confere a origem e a tentativa", () => {
   const cb = readFileSync(new URL("../../client/src/pages/MetaOAuthCallback.tsx", import.meta.url), "utf8");
   assert.ok(!/postMessage\([^)]*"\*"/.test(cb), 'postMessage com "*" e proibido');
 });
+
+test("fonte: confere App ID/Secret antes de consumir o state, e consome antes do fetch ao Graph", () => {
+  const r = readFileSync(new URL("../_core/router.ts", import.meta.url), "utf8");
+  const ini = r.indexOf("exchangeMetaCode: protectedProcedure");
+  const trecho = r.slice(ini, ini + 12000);
+  const iConfere = trecho.indexOf("App ID e App Secret não configurados");
+  const iConsome = trecho.indexOf("consumirStateMeta(lido.hash");
+  const iFetch = trecho.indexOf("fetch(");
+  assert.ok(iConfere > 0 && iConsome > iConfere, "config deve ser conferida antes do consumo");
+  assert.ok(iFetch > iConsome, "state deve ser consumido antes de gastar o code");
+});
+
+test("fonte: tabela de uso unico criada no boot e nenhum log de token com mais de 10 caracteres no index", () => {
+  const m = readFileSync(new URL("../_core/migrations.ts", import.meta.url), "utf8");
+  assert.ok(m.includes("OAUTH_STATE_USADO_SQL"));
+  const i = readFileSync(new URL("../_core/index.ts", import.meta.url), "utf8");
+  assert.ok(!/token\??\.slice\(0,\s*(?:1[1-9]|[2-9]\d)\)/.test(i));
+});

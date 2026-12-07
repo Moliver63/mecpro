@@ -7750,19 +7750,29 @@ const integrationsRouter = router({
       }
       const pool = await getPool();
       if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível." });
-      await pool.query(OAUTH_STATE_USADO_SQL);
-      const primeiroUso = await consumirStateMeta(lido.hash, async (h) => (await pool.query(OAUTH_STATE_REGISTRAR_SQL, [h])).rowCount === 1);
-      if (!primeiroUso) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Esta autorização já foi usada. Clique em conectar de novo." });
-      }
-      pool.query(OAUTH_STATE_LIMPEZA_SQL).catch(() => {});
       const redirectUri = redirectUriMeta();
 
       const integration = await db.getApiIntegration(ctx.user.id, "meta").catch(() => null) as any;
       const appId     = integration?.appId     || process.env.META_APP_ID     || process.env.FACEBOOK_APP_ID     || "";
       const appSecret = integration?.appSecret || process.env.META_APP_SECRET || process.env.FACEBOOK_APP_SECRET || "";
 
+      // Confere a configuração antes de consumir o state: assim o usuário não perde a tentativa por erro nosso.
       if (!appId || !appSecret) throw new TRPCError({ code: "BAD_REQUEST", message: "App ID e App Secret não configurados." });
+
+      // A tabela é criada no boot (migrations.ts). Se ainda não existir, cria uma vez e repete.
+      const registrar = async (h: string) => {
+        try { return (await pool.query(OAUTH_STATE_REGISTRAR_SQL, [h])).rowCount === 1; }
+        catch (e: any) {
+          if (e?.code !== "42P01") throw e;
+          await pool.query(OAUTH_STATE_USADO_SQL).catch(() => {});
+          return (await pool.query(OAUTH_STATE_REGISTRAR_SQL, [h])).rowCount === 1;
+        }
+      };
+      const primeiroUso = await consumirStateMeta(lido.hash, registrar);
+      if (!primeiroUso) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Esta autorização já foi usada. Clique em conectar de novo." });
+      }
+      pool.query(OAUTH_STATE_LIMPEZA_SQL).catch(() => {});
 
       // 1. Trocar code por short-lived token
       const tokenRes = await fetch(

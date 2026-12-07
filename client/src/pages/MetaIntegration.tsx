@@ -185,7 +185,7 @@ export default function MetaIntegration() {
       if (!result?.url || !result?.state) throw new Error("Não foi possível gerar a URL de autorização.");
       const allowedOrigins: string[] = [window.location.origin, ...((result as any).allowedOrigins ?? [])];
 
-      const popup = window.open(result.url, "fb_oauth", "width=620,height=700,left=200,top=80");
+      const popup = window.open(result.url, `fb_oauth_${String(result.state).slice(-8)}`, "width=620,height=700,left=200,top=80");
       if (!popup) { toast.error("Popup bloqueado — permita popups para este site."); setOauthLoading(false); return; }
 
       let settled = false; // evita cleanup duplo entre onMsg / poll / timeout
