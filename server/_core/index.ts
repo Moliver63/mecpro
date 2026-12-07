@@ -1332,7 +1332,7 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
 }
 
 // ─── Login com Facebook ───────────────────────────────────
-// Registro síncrono: tem de vir ANTES do app.get('*') do final do arquivo, senão o site responde no lugar da rota.
+// Registro síncrono: tem de vir antes do catch-all do site (no fim do arquivo), senão o site responde no lugar da rota.
 registrarLoginFacebook(app, { db, log });
 
 // ─── Meta upload media ────────────────────────────────────
