@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  credenciaisLoginFacebook, permissoesLoginFacebook,
   criarStateFacebook, lerStateFacebook, destinoSeguro, decidirLoginFacebook, redirectUriFacebookLogin, urlAutorizacaoFacebook,
 } from "../facebookLogin";
 
@@ -80,4 +81,20 @@ test("fonte: rotas do Facebook registradas de forma sincrona, antes do app.get('
   const reg = idx.indexOf("registrarLoginFacebook(app");
   const catchAll = idx.indexOf("app.get('*'");
   assert.ok(reg > 0 && catchAll > 0 && reg < catchAll, "rota precisa vir antes do catch-all do site");
+});
+
+test("credenciais: app de login proprio tem preferencia; sem ele, cai no app de anuncios", () => {
+  assert.deepEqual(credenciaisLoginFacebook({ FACEBOOK_LOGIN_APP_ID: "L", FACEBOOK_LOGIN_APP_SECRET: "S", META_APP_ID: "M", META_APP_SECRET: "X" }), { appId: "L", appSecret: "S", proprio: true });
+  assert.deepEqual(credenciaisLoginFacebook({ META_APP_ID: "M", META_APP_SECRET: "X" }), { appId: "M", appSecret: "X", proprio: false });
+  assert.equal(credenciaisLoginFacebook({ FACEBOOK_LOGIN_APP_ID: "L", META_APP_ID: "M", META_APP_SECRET: "X" }).appId, "M", "id sem segredo nao vale");
+});
+
+test("permissoes: config_id (Login para Empresas) substitui scope; scope configuravel; padrao public_profile,email", () => {
+  assert.deepEqual(permissoesLoginFacebook({ FACEBOOK_LOGIN_CONFIG_ID: "123" }), { config_id: "123" });
+  assert.deepEqual(permissoesLoginFacebook({}), { scope: "public_profile,email" });
+  assert.deepEqual(permissoesLoginFacebook({ FACEBOOK_LOGIN_SCOPE: "public_profile, email,pages_show_list" }), { scope: "public_profile,email,pages_show_list" });
+  assert.deepEqual(permissoesLoginFacebook({ FACEBOOK_LOGIN_SCOPE: "email;drop" }), { scope: "public_profile,email" }, "valor invalido cai no padrao");
+  const u = new URL(urlAutorizacaoFacebook("APP", "https://x/cb", "st", { config_id: "123" }));
+  assert.equal(u.searchParams.get("config_id"), "123");
+  assert.equal(u.searchParams.get("scope"), null);
 });

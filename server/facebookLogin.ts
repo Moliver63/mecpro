@@ -56,8 +56,32 @@ export function redirectUriFacebookLogin(env: Env = process.env): string {
   return `${String(env.APP_URL || "https://www.mecproai.com").replace(/\/+$/, "")}/api/auth/facebook/callback`;
 }
 
-export function urlAutorizacaoFacebook(appId: string, redirectUri: string, state: string): string {
-  const p = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, state, scope: "public_profile,email", response_type: "code" });
+/**
+ * Credenciais do login. Preferencia: app proprio de login (FACEBOOK_LOGIN_APP_ID/SECRET, tipo consumidor, so public_profile+email);
+ * senao o app de anuncios (META_APP_ID/SECRET), que pode ser tipo Empresa.
+ */
+export function credenciaisLoginFacebook(env: Env = process.env): { appId: string; appSecret: string; proprio: boolean } {
+  const idProprio = env.FACEBOOK_LOGIN_APP_ID || "";
+  const segredoProprio = env.FACEBOOK_LOGIN_APP_SECRET || "";
+  if (idProprio && segredoProprio) return { appId: idProprio, appSecret: segredoProprio, proprio: true };
+  return { appId: env.META_APP_ID || env.FACEBOOK_APP_ID || "", appSecret: env.META_APP_SECRET || env.FACEBOOK_APP_SECRET || "", proprio: false };
+}
+
+/**
+ * Parametros de permissao do dialogo.
+ *  - FACEBOOK_LOGIN_CONFIG_ID: Login do Facebook para Empresas (configuracao criada no painel); substitui o scope.
+ *  - FACEBOOK_LOGIN_SCOPE: lista de permissoes (virgula) para quando o app exige mais que email/public_profile.
+ *  - padrao: public_profile,email (funciona em app tipo consumidor).
+ * O Facebook para Empresas nao aceita email e public_profile sozinhos: nesse app, use config_id ou um app de login proprio.
+ */
+export function permissoesLoginFacebook(env: Env = process.env): { config_id: string } | { scope: string } {
+  if (env.FACEBOOK_LOGIN_CONFIG_ID) return { config_id: env.FACEBOOK_LOGIN_CONFIG_ID };
+  const lista = String(env.FACEBOOK_LOGIN_SCOPE || "public_profile,email").split(/[,\s]+/).filter((x) => /^[a-z_]+$/.test(x));
+  return { scope: Array.from(new Set(lista.length ? lista : ["public_profile", "email"])).join(",") };
+}
+
+export function urlAutorizacaoFacebook(appId: string, redirectUri: string, state: string, permissoes: { config_id: string } | { scope: string } = { scope: "public_profile,email" }): string {
+  const p = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, state, response_type: "code", ...permissoes });
   return `https://www.facebook.com/v20.0/dialog/oauth?${p.toString()}`;
 }
 
