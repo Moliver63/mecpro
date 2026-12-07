@@ -73,3 +73,11 @@ test("fonte: botao no login e no cadastro, rotas registradas, e o login do Googl
   assert.ok(!rotas.includes("findOrCreateUserByProvider"), "nao pode vincular por e-mail via funcao do Google");
   assert.ok(/clearCookie\(FB_COOKIE/.test(rotas) && /httpOnly: true, secure: true/.test(rotas));
 });
+
+test("fonte: rotas do Facebook registradas de forma sincrona, antes do app.get('*')", () => {
+  const idx = readFileSync(new URL("../_core/index.ts", import.meta.url), "utf8");
+  assert.ok(!/import\(['"]\.\.\/facebookLoginRoutes/.test(idx), "import assincrono registra tarde demais");
+  const reg = idx.indexOf("registrarLoginFacebook(app");
+  const catchAll = idx.indexOf("app.get('*'");
+  assert.ok(reg > 0 && catchAll > 0 && reg < catchAll, "rota precisa vir antes do catch-all do site");
+});
