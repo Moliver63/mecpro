@@ -1301,6 +1301,13 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
           maxAge:   7 * 24 * 60 * 60 * 1000,
         });
 
+        // Contas unificadas: se o usuario veio de um login (ex.: Facebook) que bateu com este e-mail, vincula agora.
+        try {
+          const { vincularPendencia, PEND_COOKIE } = await import('../userIdentities.js');
+          const v = await vincularPendencia((req as any).cookies?.[PEND_COOKIE], user, (uid, p) => db.linkIdentity(uid, p.provider, p.providerId, p.email));
+          if (v.vinculou) { res.clearCookie(PEND_COOKIE, { path: '/' }); log.info('oauth', 'Login vinculado à conta (Google)', { userId: user.id, provider: v.provider }); }
+        } catch (e: any) { log.warn('oauth', 'Vínculo pendente não aplicado: ' + String(e?.message).slice(0, 100)); }
+
         // Volta pro destino original (ex: /authorize do MCP) se veio via
         // state — valida de novo aqui (nunca confiar em query string sem
         // checar), senão cai no /dashboard normal.

@@ -89,22 +89,31 @@ export type PerfilFacebook = { id: string; name?: string; email?: string };
 
 export type DecisaoLogin =
   | { acao: "entrar"; userId: number }
-  | { acao: "criar"; openId: string; email: string; name?: string }
-  | { acao: "recusar"; motivo: "sem_email" | "email_ja_cadastrado" | "perfil_invalido" };
+  | { acao: "criar"; openId: string; email: string; name?: string; providerId: string }
+  | { acao: "vincular"; providerId: string; email: string }
+  | { acao: "recusar"; motivo: "sem_email" | "perfil_invalido" };
 
 /**
- * Decide o que fazer com o perfil. `porOpenId`/`porEmail` sao consultas ao banco (injetadas).
+ * Decide o que fazer com o perfil. As consultas ao banco sao injetadas:
+ *  - porIdentidade: login Facebook ja vinculado a uma conta (tabela user_identities);
+ *  - porOpenId: contas criadas antes da tabela, com openId "facebook:<id>";
+ *  - porEmail: conta existente com o mesmo e-mail (nao entra direto: pede prova da posse).
  */
 export async function decidirLoginFacebook(
   perfil: PerfilFacebook,
-  store: { porOpenId: (openId: string) => Promise<{ id: number } | null>; porEmail: (email: string) => Promise<{ id: number } | null> },
+  store: {
+    porIdentidade: (provider: string, providerId: string) => Promise<{ id: number } | null>;
+    porOpenId: (openId: string) => Promise<{ id: number } | null>;
+    porEmail: (email: string) => Promise<{ id: number } | null>;
+  },
 ): Promise<DecisaoLogin> {
   if (!perfil?.id || !/^\d+$/.test(String(perfil.id))) return { acao: "recusar", motivo: "perfil_invalido" };
-  const openId = `facebook:${perfil.id}`;
-  const ja = await store.porOpenId(openId);
-  if (ja) return { acao: "entrar", userId: ja.id };
+  const providerId = String(perfil.id);
+  const openId = `facebook:${providerId}`;
+  const jaVinculado = (await store.porIdentidade("facebook", providerId)) ?? (await store.porOpenId(openId));
+  if (jaVinculado) return { acao: "entrar", userId: jaVinculado.id };
   const email = String(perfil.email ?? "").trim().toLowerCase();
   if (!email || !email.includes("@")) return { acao: "recusar", motivo: "sem_email" };
-  if (await store.porEmail(email)) return { acao: "recusar", motivo: "email_ja_cadastrado" };
-  return { acao: "criar", openId, email, name: perfil.name };
+  if (await store.porEmail(email)) return { acao: "vincular", providerId, email };
+  return { acao: "criar", openId, email, name: perfil.name, providerId };
 }

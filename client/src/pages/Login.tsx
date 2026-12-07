@@ -31,7 +31,7 @@ export default function Login() {
     if (p.get("error") === "oauth_failed") setError("Falha na autenticação. Tente novamente.");
     if (p.get("error") === "facebook_negado") setError("Você cancelou o login com Facebook.");
     if (p.get("error") === "facebook_sem_email") setError("O Facebook não informou seu e-mail. Entre com e-mail e senha ou com Google.");
-    if (p.get("error") === "facebook_email_existente") setError("Já existe uma conta com o e-mail do seu Facebook. Entre pelo método que você usou ao criar a conta.");
+    if (p.get("vincular") === "facebook") setError("Encontramos sua conta MECPro com o e-mail do seu Facebook. Entre agora com e-mail e senha ou com Google, e o login com Facebook será vinculado à mesma conta.");
   }, []);
 
   const login = trpc.auth.login.useMutation({
