@@ -14,7 +14,8 @@ import {
   ErroConexao, ativosPendentesOuObsoleta, confirmarAtivo, conexaoDisponivel, desconectar, estadoEfetivo,
   nomeDoCookie, tokenDaConexao,
 } from "../connections/nucleo";
-import { storePg } from "../connections/storePg";
+import { storePg, conexoesDoUsuario } from "../connections/storePg";
+import { estadoMetaDoProjeto, resumoMetaDaConta, contaMetaAtiva } from "../../shared/metaConnectionState";
 import { PROVEDORES } from "../connections/rotas";
 import { resolverIntegracaoMeta } from "../connections/resolver";
 import { conferirPaginaDoProjeto } from "../connections/paginaDoProjeto";
@@ -51,9 +52,17 @@ export const connectionsRouter = router({
       const conexoes = await store.listarConexoes(input.projectId);
       // Só para dizer se o método atual também existe; o token não sai daqui.
       const legado: any = await resolverIntegracaoMeta({ userId: ctx.user!.id }).catch(() => null);
+      // So o estado (sem token): dispensa abrir a conexao fora do resolvedor.
+      let estadoDaMeta: "active" | "needs_reauth" | "revoked" | null = null;
+      for (const c of conexoes) if (c.provider === PROVEDORES.meta.id) estadoDaMeta = estadoEfetivo(c);
       return {
         disponivel: { meta: conexaoDisponivel(PROVEDORES.meta) },
-        metaPorUsuario: !!legado?.accessToken,
+        metaPorUsuario: contaMetaAtiva(legado),
+        // Estado unico para a tela (mesmo calculo do resumo da conta em Configuracoes).
+        estadoMeta: estadoMetaDoProjeto({
+          contaAtiva: contaMetaAtiva(legado),
+          conexaoProjeto: estadoDaMeta,
+        }),
         conexoes: conexoes.map((c) => ({
           provider: c.provider,
           capability: c.capability,
@@ -66,6 +75,14 @@ export const connectionsRouter = router({
         })),
       };
     }),
+
+  /** Resumo da Meta para Configuracoes: conta + projetos do usuario, no mesmo vocabulario do painel do projeto. */
+  resumoDaConta: protectedProcedure.query(async ({ ctx }) => {
+    const { pool } = await loja();
+    const legado: any = await resolverIntegracaoMeta({ userId: ctx.user!.id }).catch(() => null);
+    const lista = await conexoesDoUsuario(pool, ctx.user!.id, "meta");
+    return resumoMetaDaConta({ contaAtiva: contaMetaAtiva(legado), estadosDosProjetos: lista.map((c) => estadoEfetivo(c)) });
+  }),
 
   /** Contas que o usuário autorizou, para a escolha depois do retorno. */
   pendentes: protectedProcedure

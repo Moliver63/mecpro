@@ -86,7 +86,10 @@ export default function Settings() {
     onSuccess: () => refetchKeys?.(),
     onError:   (e: any) => alert(e.message),
   }) ?? { mutate: () => {} };
-  const metaConnected = (integrations as any[])?.some(i => i.provider === "meta" && i.isActive);
+  // Mesma fonte do painel do projeto (shared/metaConnectionState.ts, via connections.resumoDaConta).
+  const resumoMeta = (trpc as any).connections?.resumoDaConta?.useQuery?.(undefined, { retry: false })?.data as
+    | { contaAtiva: boolean; projetosAtivos: number; rotulo: string; tom: "ok" | "aviso" | "neutro"; detalhe: string } | undefined;
+  const metaConnected = resumoMeta ? resumoMeta.tom === "ok" : (integrations as any[])?.some(i => i.provider === "meta" && i.isActive);
   const [saved, setSaved] = useState(false);
   const [form, setForm] = useState({ name: user?.name || "", email: user?.email || "" });
   const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
@@ -360,12 +363,12 @@ export default function Settings() {
                 <p style={{ fontSize: 14, fontWeight: 700, color: "var(--black)" }}>Meta Ads</p>
               </div>
               <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 6, background: metaConnected ? "var(--green-xl)" : "#fef9c3", color: metaConnected ? "var(--green-dk)" : "#713f12" }}>
-                {metaConnected ? "✓ Conectado" : "⚠ Pendente"}
+                {resumoMeta ? `${resumoMeta.tom === "ok" ? "✓" : "⚠"} ${resumoMeta.rotulo}` : metaConnected ? "✓ Conectado" : "⚠ Pendente"}
               </span>
             </div>
             <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>Publique campanhas e acesse métricas reais da sua conta</p>
             <p style={{ fontSize: 11, color: "var(--muted)", marginBottom: 12, lineHeight: 1.4 }}>
-              Este selo mostra a conexão da sua conta. Cada projeto pode ter a própria conexão por autorização; veja em "Integrações do projeto", dentro do projeto.
+              {resumoMeta?.detalhe ?? 'Este selo mostra a conexão da sua conta. Cada projeto pode ter a própria conexão por autorização; veja em "Integrações do projeto", dentro do projeto.'}
             </p>
             <p style={{ fontSize: 12, color: "#1877f2", fontWeight: 700 }}>{metaConnected ? "Gerenciar integração →" : "Conectar agora →"}</p>
           </div>
