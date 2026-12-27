@@ -1,3 +1,4 @@
+import { resolverNomeDaEmpresa, PERGUNTA_NOME_DA_EMPRESA } from "./chatProfileName";
 import crypto from "node:crypto";
 import os from "node:os";
 import { createReadStream, promises as fsp } from "node:fs";
@@ -1032,10 +1033,11 @@ async function gerarRascunhoValidado(args: Record<string, unknown>, userId: numb
     // 2. Preenche perfil do cliente quando trouxe dados novos (best effort)
     try {
       const perfilAtual: any = await db.getClientProfile(projectId);
-      if (!perfilAtual && (args.niche || args.productService || args.targetAudience)) {
+      const nomeParaPerfil = resolverNomeDaEmpresa({ projectName, projetoNoBanco: projectName ? null : await db.getProjectById(projectId).catch(() => null) });
+      if (!perfilAtual && nomeParaPerfil && (args.niche || args.productService || args.targetAudience)) {
         await db.upsertClientProfile({
           projectId,
-          companyName: projectName || undefined,
+          companyName: nomeParaPerfil,
           niche: args.niche ? String(args.niche) : undefined,
           productService: args.productService ? String(args.productService) : undefined,
           targetAudience: args.targetAudience ? String(args.targetAudience) : undefined,
@@ -1046,7 +1048,17 @@ async function gerarRascunhoValidado(args: Record<string, unknown>, userId: numb
     }
 
     if (Object.keys(confirmedContact).length) {
-      await db.upsertClientProfile({ projectId, ...confirmedContact } as any);
+      // companyName e NOT NULL: so e exigido ao CRIAR o perfil. Sem nome em
+      // lugar nenhum, pergunta em vez de estourar erro de banco.
+      const perfilExistente: any = await db.getClientProfile(projectId);
+      const dados: any = { projectId, ...confirmedContact };
+      if (!perfilExistente) {
+        const projetoNoBanco = projectName ? null : await db.getProjectById(projectId).catch(() => null);
+        const nomeEmpresa = resolverNomeDaEmpresa({ projectName, projetoNoBanco });
+        if (!nomeEmpresa) return { ok: false, erro: PERGUNTA_NOME_DA_EMPRESA };
+        dados.companyName = nomeEmpresa;
+      }
+      await db.upsertClientProfile(dados);
     }
 
     // 3. Limite do plano
