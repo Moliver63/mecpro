@@ -47,6 +47,7 @@ export function mensagemDeGeracaoParaOUsuario(erro: unknown): string {
   if (fixas.includes(msg)) return msg;
   const codigo = classificarErroDeGeracao(erro);
   if (codigo !== "DESCONHECIDO") return MENSAGEM_DE_ERRO_DE_GERACAO[codigo];
-  if (msg && e?.data?.code && e.data.code !== "INTERNAL_SERVER_ERROR") return msg;
+  // Validacao zod do input chega como JSON ("[{...}]"): nunca vai para a tela.
+  if (msg && e?.data?.code && e.data.code !== "INTERNAL_SERVER_ERROR" && !/^[\[{]/.test(msg)) return msg;
   return MENSAGEM_DE_ERRO_DE_GERACAO.DESCONHECIDO;
 }

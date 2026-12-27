@@ -94,3 +94,15 @@ test("CampaignBuilder usa mensagemDeGeracaoParaOUsuario no erro definitivo", asy
   const src = readFileSync(new URL("../../client/src/pages/CampaignBuilder.tsx", import.meta.url), "utf8");
   assert.match(src, /toast\.error\(mensagemDeGeracaoParaOUsuario\(e\)/);
 });
+
+test("validacao zod (JSON com path e nome de campo) nao vai para a tela", () => {
+  const e: any = new Error('[{"code":"invalid_type","path":["budget"],"message":"Required"}]');
+  e.data = { code: "BAD_REQUEST" };
+  assert.equal(mensagemDeGeracaoParaOUsuario(e), MSG.DESCONHECIDO);
+});
+
+test("router: erro cru de gateway vira DESCONHECIDO no servidor (a mensagem TIMEOUT promete verificacao que o cliente nao faz)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../_core/router.ts", import.meta.url), "utf8");
+  assert.match(src, /let codigo = classificarErroDeGeracao\(e\);\s*\/\/[^\n]*\n\s*if \(codigo === "TIMEOUT"\) codigo = "DESCONHECIDO";/);
+});

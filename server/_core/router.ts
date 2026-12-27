@@ -3611,7 +3611,9 @@ const campaignsRouter = router({
         return await Promise.race([acompanhada, timeoutPromise]);
       } catch (e: any) {
         if (e instanceof TRPCError) throw e; // timeout/limites ja tem mensagem propria
-        const codigo = classificarErroDeGeracao(e);
+        let codigo = classificarErroDeGeracao(e);
+        // Erro cru de rede/gateway do provedor nao e "demora do navegador": o cliente nao vai verificar, entao nao prometa isso.
+        if (codigo === "TIMEOUT") codigo = "DESCONHECIDO";
         // Mensagem fixa em portugues; o texto cru do modelo fica so no log.
         log.warn("ai", "Geração de campanha falhou", { projectId: input.projectId, codigo, erro: String(e?.message || "").slice(0, 300) });
         throw new TRPCError({ code: codigo === "IA_INDISPONIVEL" ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: MENSAGEM_DE_ERRO_DE_GERACAO[codigo] });

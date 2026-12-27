@@ -29,6 +29,7 @@ Fact Guard, quality gate, checagem de placeholder e confirmação de publicaçã
 - RISCO item 4: "Load failed", 502/504 em HTML e conexão resetada viravam erro definitivo sem polling. Corrigido em `ehErroDeDemora`.
 - RISCO item 9: nenhum teste chamava o `catch` do router. A lógica foi para `ativosPendentesOuObsoleta` (nucleo.ts) e os testes passaram a chamá-la, inclusive "tentativa de outro usuário = id inexistente, mesmo corpo".
 - Itens 3 e 9: sem bloqueantes.
+- Rodada 2 (só a correção): sem bloqueantes; 2 riscos corrigidos (erro cru de gateway não promete "vamos continuar verificando"; JSON de validação zod não vai para a tela). Restam como RISCO baixo: regex de demora aceita HTML de proxy ou login (polling inútil, sem nova cobrança) e dois testes que só leem o fonte.
 
 ## PENDÊNCIAS
 - Estado da IA (item 3) vem só da cadeia do chat. A geração de campanha em `ai.ts` tem provedores próprios que ainda não alimentam o registro; sem tráfego, o card pode mostrar "Ativo" só por haver chave. Ligar `ai.ts` ao mesmo registro.
