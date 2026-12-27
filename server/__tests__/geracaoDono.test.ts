@@ -7,7 +7,7 @@ import type { OwnershipStore } from "../ownership";
 // Usuario A (id 10) tem o projeto 1 e a campanha 100. Usuario B (id 20) tem o projeto 2 e a campanha 200.
 // Antes de plano, perfil ou IA, projeto de outro cliente tem de dar NOT_FOUND.
 
-process.env.DATABASE_URL ||= "postgres://teste:teste@127.0.0.1:1/teste"; // inalcancavel de proposito
+process.env.DATABASE_URL ||= "postgres://user:pass@127.0.0.1:1/teste"; // inalcancavel de proposito
 process.env.JWT_SECRET ||= "segredo-so-de-teste-0123456789abcdef0123456789";
 process.env.SESSION_SECRET ||= "sessao-so-de-teste-0123456789abcdef0123456789";
 
