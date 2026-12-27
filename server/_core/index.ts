@@ -167,6 +167,7 @@ import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import * as db from '../db.js';
 import { getPool } from '../db.js';
 import { assertCampaignOwner, assertCompetitorOwner, ehAdmin } from '../ownership';
+import { userIdDoPayload } from '../sessionUserId';
 
 /** Sessao (cookie) de usuario admin/superadmin, conferida no banco. */
 async function sessaoDeAdmin(req: any): Promise<boolean> {
@@ -207,8 +208,8 @@ app.get('/api/campaigns/generation-status', async (req: any, res: any) => {
     const { jwtVerify } = await import('jose');
     const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
     const { payload } = await jwtVerify(token, secret).catch(() => ({ payload: null }));
-    if (!payload?.sub) return res.json(null);
-    const userId = parseInt(String(payload.sub));
+    const userId = userIdDoPayload(payload);
+    if (!userId) return res.json(null);
     const projectId = parseInt(req.query.projectId as string);
     const desde = parseInt(req.query.after as string) || 0;
     if (!projectId) return res.json(null);
@@ -233,8 +234,8 @@ app.get('/api/campaigns/latest', async (req: any, res: any) => {
     const { jwtVerify } = await import('jose');
     const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
     const { payload } = await jwtVerify(token, secret).catch(() => ({ payload: null }));
-    if (!payload?.sub) return res.json(null);
-    const userId = parseInt(String(payload.sub));
+    const userId = userIdDoPayload(payload);
+    if (!userId) return res.json(null);
 
     const projectId = parseInt(req.query.projectId as string);
     const after     = parseInt(req.query.after as string) || 0;
@@ -593,7 +594,8 @@ app.get('/api/competitors/status', async (req: any, res: any) => {
     const { jwtVerify } = await import('jose');
     const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
     const { payload } = await jwtVerify(token, secret).catch(() => ({ payload: null }));
-    if (!payload?.sub) return res.json({ ready: false });
+    const idDoUsuario = userIdDoPayload(payload);
+    if (!idDoUsuario) return res.json({ ready: false });
 
     const competitorId = parseInt(req.query.competitorId as string);
     const after        = parseInt(req.query.after as string) || 0;
@@ -601,7 +603,7 @@ app.get('/api/competitors/status', async (req: any, res: any) => {
 
     // Concorrente do proprio usuario (auditoria 23/11, rodada 2), mesmo
     // usuario que esta rota ja identifica pelo token.
-    const usuarioStatus: any = await db.getUserById(parseInt(String(payload.sub))).catch(() => null);
+    const usuarioStatus: any = await db.getUserById(idDoUsuario).catch(() => null);
     if (!usuarioStatus) return res.json({ ready: false });
     try { await assertCompetitorOwner(db as any, usuarioStatus, competitorId); }
     catch { return res.json({ ready: false }); }

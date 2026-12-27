@@ -86,3 +86,9 @@ Pendentes (decisao do Michel ou fora do escopo):
 - `set_client_profile` do MCP nao captura `ErroDePerfil` (mensagem ja amigavel, sai como erro cru do handler).
 - `lojaDeDono` e gancho de teste em codigo de producao; hoje inalcancavel de fora (contexto so de `createContext`). Opcional: restringir a NODE_ENV=test.
 
+## Polling lia `payload.sub`, que nenhum JWT tem
+
+- Achado pelo Goldfish e confirmado: login por senha, Google e Facebook emitem JWT com `userId`, nunca `sub`. `/api/campaigns/generation-status` (P0-6, escrito nesta rodada copiando o padrao), `/api/campaigns/latest` e o status do concorrente liam `payload.sub` e respondiam sempre vazio. Ou seja, o polling pos-timeout da geracao nao funcionava em producao.
+- `server/sessionUserId.ts` (`userIdDoPayload`: `userId`, depois `sub`, so inteiro positivo) usado nos tres endpoints; a checagem de dono por SQL ou `assertCompetitorOwner` continua igual. Teste com JWT assinado no formato real do login, e guarda contra voltar a ler `payload.sub`.
+- Efeito a observar apos o deploy: `/api/campaigns/latest` e o status do concorrente, que estavam inertes desde antes, passam a responder.
+
