@@ -329,6 +329,23 @@ export async function ativosPendentes(args: {
   };
 }
 
+/**
+ * O que o painel pergunta ao voltar da Meta. Tentativa que nao vale mais (inexistente, de outro usuario,
+ * vencida, ja usada, de outro navegador) nao e erro: devolve `obsoleta` e o painel limpa a URL e mostra a
+ * conexao real do projeto. Para quem nao e dono o corpo e identico em id inexistente e tentativa alheia
+ * (sempre 'invalida'), entao nao da para enumerar tentativas. Erros reais (projeto, indisponivel) continuam erros.
+ */
+export async function ativosPendentesOuObsoleta(args: Parameters<typeof ativosPendentes>[0]) {
+  try {
+    return await ativosPendentes(args);
+  } catch (e) {
+    if (e instanceof ErroConexao && TENTATIVA_OBSOLETA.has(e.codigo)) {
+      return { obsoleta: true as const, codigo: e.codigo, projectId: null, provider: null, ativos: [], atual: null };
+    }
+    throw e;
+  }
+}
+
 export type ResultadoConfirmacao =
   | { ok: true; projectId: number; ativo: Ativo; idempotente: boolean }
   | { ok: false; codigo: "substituir"; atual: { id: string; name: string | null } };

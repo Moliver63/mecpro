@@ -24,7 +24,16 @@ Fact Guard, quality gate, checagem de placeholder e confirmação de publicaçã
 - Estado da geração fica na memória do processo por agora.
 - CTA duplicados e WhatsApp: ficam para depois.
 
+## Revisão Goldfish (subagente de contexto limpo, rodada 1, itens 3, 4 e 9)
+- BLOQUEANTE item 4: o cliente reclassificava a mensagem já traduzida pelo servidor e sempre mostrava "Não foi possível gerar agora", perdendo limite do plano, briefing e geração duplicada. Corrigido com `mensagemDeGeracaoParaOUsuario` (shared) e testes que chamam a função de produção.
+- RISCO item 4: "Load failed", 502/504 em HTML e conexão resetada viravam erro definitivo sem polling. Corrigido em `ehErroDeDemora`.
+- RISCO item 9: nenhum teste chamava o `catch` do router. A lógica foi para `ativosPendentesOuObsoleta` (nucleo.ts) e os testes passaram a chamá-la, inclusive "tentativa de outro usuário = id inexistente, mesmo corpo".
+- Itens 3 e 9: sem bloqueantes.
+
 ## PENDÊNCIAS
+- Estado da IA (item 3) vem só da cadeia do chat. A geração de campanha em `ai.ts` tem provedores próprios que ainda não alimentam o registro; sem tráfego, o card pode mostrar "Ativo" só por haver chave. Ligar `ai.ts` ao mesmo registro.
+- Item 4: o filtro `after` do polling usa o relógio do navegador. Com relógio adiantado, o erro pode não aparecer. Usar o horário do servidor.
+- Item 3: remover `chaveDeepSeek` sem uso em `server/chat.ts`; avaliar limitar o "configurado/não configurado" de Stripe e Resend a admin.
 - Mover o estado de geração (`server/generationStatus.ts`) da memória do processo para o banco. Hoje, reinício do servidor ou várias instâncias voltam à checagem antiga da última campanha.
 - Migrar os mapas de rótulo de CTA duplicados (AdPreviewPanel, LiveAdPreviewModal, FacebookCampaignCreator, GoogleCampaignCreator) para `shared/ctaLabels.ts`.
 - WhatsApp: proposta em `docs/specs/2026-12-27-whatsapp-mensagens-proposta.md`, sem decisão.

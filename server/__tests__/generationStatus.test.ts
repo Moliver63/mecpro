@@ -63,3 +63,34 @@ test("CampaignBuilder: erro definitivo nao dispara polling e o polling consulta 
   const rota = readFileSync(new URL("../_core/router.ts", import.meta.url), "utf8");
   assert.match(rota, /MENSAGEM_DE_ERRO_DE_GERACAO\[codigo\]/);
 });
+
+import { mensagemDeGeracaoParaOUsuario, MENSAGEM_DE_ERRO_DE_GERACAO as MSG, ehErroDeDemora as demora } from "../../shared/generationErrors";
+
+test("cliente mostra a mensagem fixa que o servidor ja devolveu (nao cai em DESCONHECIDO)", () => {
+  for (const [k, texto] of Object.entries(MSG)) {
+    assert.equal(mensagemDeGeracaoParaOUsuario(new Error(texto)), texto, k);
+  }
+});
+
+test("mensagens proprias do servidor (limite, briefing, geracao duplicada) chegam ao usuario", () => {
+  const e: any = new Error("Geração já em andamento para este projeto. Aguarde alguns segundos.");
+  e.data = { code: "TOO_MANY_REQUESTS" };
+  assert.equal(mensagemDeGeracaoParaOUsuario(e), e.message);
+});
+
+test("erro sem origem no servidor ou cru vira mensagem fixa; 500 generico nao repassa texto", () => {
+  assert.equal(mensagemDeGeracaoParaOUsuario(new Error("TypeError: x is undefined at ai.ts:10")), MSG.DESCONHECIDO);
+  const e: any = new Error("RAW provider stack"); e.data = { code: "INTERNAL_SERVER_ERROR" };
+  assert.equal(mensagemDeGeracaoParaOUsuario(e), MSG.DESCONHECIDO);
+});
+
+test("falhas de rede e gateway (Safari, 502/504 em HTML) contam como demora, com polling", () => {
+  for (const t of ["Load failed", "502 Bad Gateway", "Gateway Time-out", "Unexpected token '<', \"<html>\"", "ECONNRESET"]) assert.ok(demora(t), t);
+  assert.ok(!demora(MSG.FACT_CONFLICT));
+});
+
+test("CampaignBuilder usa mensagemDeGeracaoParaOUsuario no erro definitivo", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../client/src/pages/CampaignBuilder.tsx", import.meta.url), "utf8");
+  assert.match(src, /toast\.error\(mensagemDeGeracaoParaOUsuario\(e\)/);
+});

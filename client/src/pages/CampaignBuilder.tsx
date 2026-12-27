@@ -12,7 +12,7 @@ import { evaluateCampaignBriefingReadiness } from "~shared/campaignBriefingReadi
 import { primeiroExemploCompleto } from "~shared/exampleFill";
 import { planejarAplicacao, type PlanoDeAplicacao } from "~shared/recommendationApply";
 import { estimarResultados, benchmarkDoSegmento, fmtFaixa, fmtReais } from "~shared/budgetEstimates";
-import { classificarErroDeGeracao, ehErroDeDemora, MENSAGEM_DE_ERRO_DE_GERACAO } from "~shared/generationErrors";
+import { ehErroDeDemora, mensagemDeGeracaoParaOUsuario, MENSAGEM_DE_ERRO_DE_GERACAO } from "~shared/generationErrors";
 
 // Objetivos alinhados com o Gerenciador de Anúncios da Meta
 // Padrão: "leads" — melhor para geração de contatos e WhatsApp
@@ -131,7 +131,7 @@ export default function CampaignBuilder() {
         } else {
           // Erro definitivo do servidor: mensagem fixa em portugues, sem polling.
           erroDaGeracaoRef.current = "definitivo";
-          toast.error(MENSAGEM_DE_ERRO_DE_GERACAO[classificarErroDeGeracao(e)], { duration: 12000 });
+          toast.error(mensagemDeGeracaoParaOUsuario(e), { duration: 12000 });
         }
       },
       errorMessage:    undefined,
