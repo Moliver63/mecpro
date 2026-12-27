@@ -11,7 +11,7 @@ import { router, protectedProcedure } from "./trpc";
 import { getPool } from "../db";
 import { log } from "../logger";
 import {
-  ErroConexao, ativosPendentes, confirmarAtivo, conexaoDisponivel, desconectar, estadoEfetivo,
+  ErroConexao, TENTATIVA_OBSOLETA, ativosPendentes, confirmarAtivo, conexaoDisponivel, desconectar, estadoEfetivo,
   nomeDoCookie, tokenDaConexao,
 } from "../connections/nucleo";
 import { storePg } from "../connections/storePg";
@@ -74,7 +74,14 @@ export const connectionsRouter = router({
       const { store } = await loja();
       try {
         return await ativosPendentes({ store, userId: ctx.user!.id, attemptId: input.attemptId, cookies: (ctx.req as any)?.cookies });
-      } catch (e) { traduzir(e); }
+      } catch (e) {
+        // Tentativa inexistente, vencida, ja usada ou de outro navegador (URL antiga com ?conexao=): nao e erro
+        // para o usuario. Devolve "obsoleta" e o painel mostra o estado real do projeto, sem toast vermelho.
+        if (e instanceof ErroConexao && TENTATIVA_OBSOLETA.has(e.codigo)) {
+          return { obsoleta: true as const, codigo: e.codigo, projectId: null, provider: null, ativos: [], atual: null };
+        }
+        traduzir(e);
+      }
     }),
 
   confirmar: protectedProcedure

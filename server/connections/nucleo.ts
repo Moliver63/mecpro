@@ -101,6 +101,9 @@ export interface ConexoesStore {
   listarConexoes(projectId: number): Promise<ConexaoProjeto[]>;
 }
 
+/** Codigos de ErroConexao que significam "essa tentativa nao vale mais" (URL antiga ou outra sessao), nao um defeito. */
+export const TENTATIVA_OBSOLETA = new Set(["invalida", "expirada", "ja_usada", "navegador"]);
+
 export class ErroConexao extends Error {
   constructor(public codigo: string, mensagem: string) { super(mensagem); }
 }

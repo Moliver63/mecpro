@@ -110,6 +110,12 @@ export default function IntegracoesDoProjeto({ projectId }: { projectId: number 
     if (retorno.conexao || retorno.erro) limparRetorno();
   }, [retorno]);
 
+  // URL antiga (?conexao=<id>) de tentativa que nao vale mais: limpa sem toast vermelho e mostra o estado real.
+  const [avisoObsoleta, setAvisoObsoleta] = useState(false);
+  useEffect(() => {
+    if (pendentes.data?.obsoleta) { setEscolhendo(null); setAvisoObsoleta(true); limparRetorno(); recarregar(); }
+  }, [pendentes.data]);
+
   useEffect(() => {
     if (pendentes.error) { toast.error(pendentes.error.message); setEscolhendo(null); }
   }, [pendentes.error]);
@@ -132,6 +138,12 @@ export default function IntegracoesDoProjeto({ projectId }: { projectId: number 
     <div style={estilo.secao}>
       <div style={estilo.titulo}>INTEGRAÇÕES DO PROJETO</div>
       <div className="card">
+        {avisoObsoleta && (
+          <div style={{ ...estilo.aviso, marginTop: 0, marginBottom: 12, background: "#f1f5f9", color: "#334155" }} role="status">
+            Aquela tentativa de autorização não está mais ativa (link antigo ou outra sessão). Abaixo está a conexão real deste projeto.
+            <button className="btn btn-sm btn-ghost" style={{ marginLeft: 8 }} onClick={() => setAvisoObsoleta(false)}>Entendi</button>
+          </div>
+        )}
         <div style={estilo.linha}>
           <div style={estilo.logo} aria-hidden>M</div>
           <div style={{ flex: 1, minWidth: 200 }}>

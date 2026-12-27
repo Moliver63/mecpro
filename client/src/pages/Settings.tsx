@@ -340,7 +340,10 @@ export default function Settings() {
                 {metaConnected ? "✓ Conectado" : "⚠ Pendente"}
               </span>
             </div>
-            <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 12 }}>Publique campanhas e acesse métricas reais da sua conta</p>
+            <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>Publique campanhas e acesse métricas reais da sua conta</p>
+            <p style={{ fontSize: 11, color: "var(--muted)", marginBottom: 12, lineHeight: 1.4 }}>
+              Este selo mostra a conexão da sua conta. Cada projeto pode ter a própria conexão por autorização; veja em "Integrações do projeto", dentro do projeto.
+            </p>
             <p style={{ fontSize: 12, color: "#1877f2", fontWeight: 700 }}>{metaConnected ? "Gerenciar integração →" : "Conectar agora →"}</p>
           </div>
 
