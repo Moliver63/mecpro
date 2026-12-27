@@ -168,6 +168,9 @@ export default function Login() {
               <div style={{ textAlign:"right", marginBottom:24 }}>
                 <a href="/forgot-password" style={{ fontSize:13, color:"var(--green-d)", textDecoration:"none" }}>Esqueci minha senha</a>
               </div>
+              <p style={{ fontSize:12, color:"var(--muted)", margin:"-12px 0 20px", lineHeight:1.5 }}>
+                Criou a conta com o Google? Entre pelo Google. Para usar senha também, defina uma em Configurações depois de entrar.
+              </p>
               <button type="submit" className="btn btn-lg btn-primary btn-full" disabled={loading} style={{ opacity:loading ? .7 : 1 }}>
                 {loading ? "Entrando..." : "Entrar"}
               </button>

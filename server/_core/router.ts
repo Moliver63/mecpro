@@ -997,6 +997,37 @@ const authRouter = router({
       return { success: true };
     }),
 
+  /** A conta ja tem senha? (conta criada pelo Google nao tem.) Nunca devolve o hash. */
+  hasPassword: protectedProcedure
+    .query(async ({ ctx }) => {
+      const uid = (ctx as any).user?.id;
+      if (!uid) throw new TRPCError({ code: "UNAUTHORIZED" });
+      const user = await db.getUserById(uid);
+      if (!user) throw new TRPCError({ code: "NOT_FOUND" });
+      const { contaTemSenha } = await import("../passwordSetup");
+      return { hasPassword: contaTemSenha(user as any) };
+    }),
+
+  /** Define a primeira senha de uma conta sem senha (entrou pelo Google). Conta com senha usa changePassword. */
+  setInitialPassword: protectedProcedure
+    .input(z.object({ next: z.string().min(1).max(200) }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = (ctx as any).user?.id;
+      if (!uid) throw new TRPCError({ code: "UNAUTHORIZED" });
+      const user = await db.getUserById(uid);
+      if (!user) throw new TRPCError({ code: "NOT_FOUND" });
+      const { validarDefinirSenhaInicial } = await import("../passwordSetup");
+      const erro = validarDefinirSenhaInicial(user as any, input.next);
+      if (erro) throw new TRPCError({ code: "BAD_REQUEST", message: erro });
+      const bcrypt = await import("bcryptjs");
+      const hash = await bcrypt.hash(input.next, 12);
+      const pool = await getPool();
+      // Condicao no UPDATE: se outra janela definiu a senha no meio, nao sobrescreve.
+      const r = await pool!.query(`UPDATE users SET "passwordHash" = $1, "updatedAt" = NOW() WHERE id = $2 AND ("passwordHash" IS NULL OR "passwordHash" = '')`, [hash, uid]);
+      if (!r.rowCount) throw new TRPCError({ code: "BAD_REQUEST", message: "Esta conta já tem senha. Use Alterar senha, informando a senha atual." });
+      return { success: true };
+    }),
+
   changePassword: protectedProcedure
     .input(z.object({
       current: z.string().min(1),

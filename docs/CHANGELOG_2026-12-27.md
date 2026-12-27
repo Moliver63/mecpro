@@ -48,3 +48,9 @@ Fact Guard, quality gate, checagem de placeholder e confirmação de publicaçã
 - `registerUser` responde "Email já cadastrado", o que confirma que o e-mail existe. Mesmo problema do item 10, no cadastro. Não alterado.
 - Dependências: `npm audit --omit=dev` aponta 47 vulnerabilidades (25 moderadas, 19 altas, 3 críticas). Nenhuma atualização feita nesta branch.
 - Permissões: itens 3, 4 e 9 mantêm checagem de dono do projeto sem passe de admin; item 3 só entrega detalhe por provedor a admin.
+
+## Segunda rodada (prompt de 27/12, 18:41)
+- P1-5 (3a5583a): `shared/campaignMetrics.ts` é a fonte única das métricas. O Resumo Executivo lia `cpl_estimado`/`ctr`/`leads_per_month`, a seção "Métricas estimadas" lia `estimatedCPL`/`estimatedCTR`/`leadsPerMonth`, e o gerador grava só o segundo grupo; por isso os cartões ficavam em "—". Teste: `campaignMetrics.test.ts` (valores da campanha 836: CPL R$ 120,00, CTR 1,20%, 12 leads).
+- P0-1: causa confirmada em consulta somente leitura ao banco: as contas admin foram criadas pelo Google e têm `passwordHash` vazio (`findOrCreateUserByProvider` grava `""`). O login recusa corretamente; não há senha para comparar. `changePassword` exigia a senha atual, impossível nesse caso. Correção: `auth.hasPassword` e `auth.setInitialPassword` (só conta sem senha, UPDATE condicionado), "Definir senha" em Configurações e aviso na tela de login. Teste: `passwordSetup.test.ts`.
+- Projeto 128: coberto por testes com os dados de exemplo da campanha 836; o fluxo real fica para depois do deploy, com você.
+- P1-4: o "R$ 1,9 milho" entra quando chegar nele.

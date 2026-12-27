@@ -99,6 +99,17 @@ export default function Settings() {
   // B04 FIX: alteração de senha real via tRPC
   const [pwError, setPwError] = useState("");
   const [pwSuccess, setPwSuccess] = useState(false);
+  const temSenha = (trpc as any).auth?.hasPassword?.useQuery?.(undefined, { retry: false });
+  const semSenha = temSenha?.data?.hasPassword === false; // conta criada pelo Google
+  const definirSenha = (trpc as any).auth?.setInitialPassword?.useMutation?.({
+    onSuccess: () => {
+      setPwSuccess(true); setPwError("");
+      setPwForm({ current: "", next: "", confirm: "" });
+      temSenha?.refetch?.();
+      setTimeout(() => setPwSuccess(false), 3000);
+    },
+    onError: (err: any) => setPwError(err.message || "Não consegui definir a senha."),
+  });
   const changePassword = trpc.auth.changePassword?.useMutation?.({
     onSuccess: () => {
       setPwSuccess(true);
@@ -189,11 +200,16 @@ export default function Settings() {
       {tab === "Segurança" && (
       <div style={{ maxWidth: 480 }}>
           <div style={{ background: "white", border: "1px solid var(--border)", borderRadius: 16, padding: 24, marginBottom: 16 }}>
-            <p style={{ fontSize: 14, fontWeight: 800, color: "var(--black)", marginBottom: 20, fontFamily: "var(--font-display)" }}>Alterar senha</p>
-            {["current", "next", "confirm"].map((k, i) => (
+            <p style={{ fontSize: 14, fontWeight: 800, color: "var(--black)", marginBottom: 20, fontFamily: "var(--font-display)" }}>{semSenha ? "Definir senha" : "Alterar senha"}</p>
+            {semSenha && (
+              <p style={{ fontSize: 12, color: "var(--muted)", margin: "-8px 0 16px", lineHeight: 1.5 }}>
+                Sua conta entrou pelo Google e ainda não tem senha. Defina uma para também poder entrar com e-mail e senha. O login com Google continua funcionando.
+              </p>
+            )}
+            {["current", "next", "confirm"].filter(k => !(semSenha && k === "current")).map((k) => (
               <div key={k} style={{ marginBottom: 16 }}>
                 <label style={{ fontSize: 12, fontWeight: 700, color: "var(--black)", display: "block", marginBottom: 6 }}>
-                  {["Senha atual", "Nova senha", "Confirmar nova senha"][i]}
+                  {({ current: "Senha atual", next: "Nova senha", confirm: "Confirmar nova senha" } as any)[k]}
                 </label>
                 <input type="password" className="input" style={{ width: "100%" }}
                   value={(pwForm as any)[k]}
@@ -207,16 +223,17 @@ export default function Settings() {
             )}
             {pwSuccess && (
               <div style={{ background:"#f0fdf4", border:"1px solid #bbf7d0", borderRadius:8, padding:"10px 14px", fontSize:13, color:"#15803d", marginBottom:12 }}>
-                ✓ Senha alterada com sucesso!
+                ✓ Senha salva com sucesso!
               </div>
             )}
             <button className="btn btn-md btn-green"
-              disabled={!pwForm.current || pwForm.next !== pwForm.confirm || pwForm.next.length < 8 || changePassword?.isPending}
+              disabled={(!semSenha && !pwForm.current) || pwForm.next !== pwForm.confirm || pwForm.next.length < 8 || changePassword?.isPending || definirSenha?.isPending}
               onClick={() => {
                 setPwError("");
-                changePassword?.mutate?.({ current: pwForm.current, next: pwForm.next });
+                if (semSenha) definirSenha?.mutate?.({ next: pwForm.next });
+                else changePassword?.mutate?.({ current: pwForm.current, next: pwForm.next });
               }}>
-              {changePassword?.isPending ? "Alterando..." : "Atualizar senha"}
+              {changePassword?.isPending || definirSenha?.isPending ? "Salvando..." : semSenha ? "Definir senha" : "Atualizar senha"}
             </button>
           </div>
 
