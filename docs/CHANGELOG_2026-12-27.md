@@ -97,3 +97,10 @@ Pendentes (decisao do Michel ou fora do escopo):
 - `server/sessionToken.ts`: emissor unico do token de login (3 pontos de producao passam por ele), leitor e `usuarioDaSessao` (o `createContext` agora usa). Sem mudanca de formato: `{ userId, role? }`, `iat`, 7 dias.
 - Helper `server/__tests__/helpers/sessao.ts` e guarda `tokensDeTeste.test.ts`; testes de rota existentes revisados e ajustados. Detalhes e tabela em `docs/TESTES_DE_ROTA.md`.
 
+
+## Item 2: primeira senha (e-mail e sessões)
+- E-mail: o caminho de quem não reconhece a ação agora é "Esqueci minha senha" (tela de login, botão existente; o teste confere o texto no Login.tsx). Configurações > Segurança só é citada com a ressalva de que pede a senha atual. A frase "encerramos as outras sessões" só entra se o encerramento deu certo.
+- Sessões: nova tabela `user_session_cutoffs` (`userId`, `validFrom` em segundos), criada por `CREATE TABLE IF NOT EXISTS` no boot (`migrations.ts`). **Muda o banco no próximo deploy; precisa do ok do Michel para deploy.** Sem coluna nova em `users`.
+- Ao definir a senha: grava corte = agora e reemite o cookie da sessão atual (continua logada). Middleware logo após o cookie-parser descarta o cookie `token` com iat anterior ao corte, em todas as rotas (tRPC e Express). Falha de leitura = falha aberta (ninguém é deslogado por erro).
+- Escopo: cookie de navegador. Tokens OAuth/MCP e chaves de API não são afetados (limite documentado).
+- Testes: `sessaoPrimeiraSenha.test.ts` (texto do e-mail, fluxo com tokens reais do emissor, outro usuário intacto, falha aberta, corte só avança, ligação em produção). Mutação provada.

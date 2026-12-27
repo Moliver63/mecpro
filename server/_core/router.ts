@@ -1035,9 +1035,18 @@ const authRouter = router({
             const r = await pool!.query(`UPDATE users SET "passwordHash" = $1, "updatedAt" = NOW() WHERE id = $2 AND ("passwordHash" IS NULL OR "passwordHash" = '')`, [hash, uid]);
             return !!r.rowCount;
           },
-          enviarEmail: async (para, quando) => {
+          enviarEmail: async (para, quando, info) => {
             const { sendPasswordSetNotice } = await import("../email");
-            return sendPasswordSetNotice(para.email, para.nome, dataHoraBR(quando));
+            return sendPasswordSetNotice(para.email, para.nome, dataHoraBR(quando), info);
+          },
+          // Derruba as outras sessoes: corte = agora (segundos) e a sessao atual ganha cookie novo (iat >= corte).
+          encerrarOutrasSessoes: async () => {
+            const { cortesDeSessao } = await import("../sessionCutoffPg");
+            const corteS = Math.floor(Date.now() / 1000);
+            await cortesDeSessao.encerrarOutrasSessoes(uid, corteS);
+            const token = await emitirTokenDeLogin(user as any, ENV.JWT_SECRET, { agoraS: corteS });
+            ctx.res.cookie("token", token, { httpOnly: true, secure: ENV.NODE_ENV === "production", sameSite: "lax", maxAge: 7 * 24 * 60 * 60 * 1000 });
+            return true;
           },
           registrar: (nivel, msg) => (log as any)[nivel === "warn" ? "warn" : "info"]("auth", msg, { userId: uid }),
         });

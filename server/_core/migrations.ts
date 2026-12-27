@@ -1239,5 +1239,14 @@ export async function runMigrations(): Promise<void> {
     } catch (err: any) {
       console.warn('[migrations] payment_events skipped:', err?.message);
     }
+    // ── Corte de sessoes por usuario (derrubar as outras sessoes ao definir a primeira senha) ──
+    // Aditiva (CREATE TABLE IF NOT EXISTS), fora do schema do drizzle. Falha aqui nao derruba o boot
+    // e o corte falha aberto (ninguem e deslogado por engano). Ver server/sessionCutoff.ts.
+    try {
+      const { MIGRACAO_CORTE_DE_SESSAO } = await import('../sessionCutoff');
+      await pool.query(MIGRACAO_CORTE_DE_SESSAO);
+    } catch (err: any) {
+      console.warn('[migrations] user_session_cutoffs skipped:', err?.message);
+    }
     console.log('[migrations] ✅ Migrations applied successfully');
 }

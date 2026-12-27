@@ -50,7 +50,9 @@ export class ErroDefinirSenha extends Error {}
 export interface DepsDefinirSenha {
   gravar: (hash: string) => Promise<boolean>; // false se a conta ganhou senha no meio
   gerarHash: (senha: string) => Promise<string>;
-  enviarEmail: (para: { email: string; nome: string }, quando: Date) => Promise<unknown>;
+  enviarEmail: (para: { email: string; nome: string }, quando: Date, info: { sessoesEncerradas: boolean }) => Promise<unknown>;
+  /** Encerra as outras sessoes do usuario e reemite a atual. Devolve true se encerrou. Falha -> false (senha segue definida). */
+  encerrarOutrasSessoes?: () => Promise<boolean>;
   registrar?: (nivel: "info" | "warn", msg: string) => void;
   agora?: () => number;
 }
@@ -64,18 +66,25 @@ export async function definirSenhaInicial(
   nova: string,
   iatSegundos: number | null | undefined,
   deps: DepsDefinirSenha,
-): Promise<{ emailEnviado: boolean }> {
+): Promise<{ emailEnviado: boolean; sessoesEncerradas: boolean }> {
   const agoraMs = (deps.agora ?? Date.now)();
   const erro = validarDefinirSenhaInicial(user, nova, iatSegundos, agoraMs);
   if (erro) throw new ErroDefinirSenha(erro);
   const ok = await deps.gravar(await deps.gerarHash(nova));
   if (!ok) throw new ErroDefinirSenha(ERRO_JA_TEM_SENHA);
+  // Antes do e-mail: o texto so diz "outras sessoes encerradas" se isso de fato aconteceu.
+  let sessoesEncerradas = false;
+  try {
+    sessoesEncerradas = (await deps.encerrarOutrasSessoes?.()) ?? false;
+  } catch (e: any) {
+    deps.registrar?.("warn", `Outras sessoes nao encerradas: ${String(e?.message || "").slice(0, 120)}`);
+  }
   let emailEnviado = false;
   try {
-    await deps.enviarEmail({ email: user.email, nome: user.name ?? "" }, new Date(agoraMs));
+    await deps.enviarEmail({ email: user.email, nome: user.name ?? "" }, new Date(agoraMs), { sessoesEncerradas });
     emailEnviado = true;
   } catch (e: any) {
     deps.registrar?.("warn", `Aviso de senha definida nao enviado: ${String(e?.message || "").slice(0, 120)}`);
   }
-  return { emailEnviado };
+  return { emailEnviado, sessoesEncerradas };
 }

@@ -168,7 +168,9 @@ import * as db from '../db.js';
 import { getPool } from '../db.js';
 import { assertCampaignOwner, assertCompetitorOwner, ehAdmin } from '../ownership';
 import { userIdDoPayload } from '../sessionUserId';
-import { emitirTokenDeLogin } from '../sessionToken';
+import { emitirTokenDeLogin, lerTokenDeLogin } from '../sessionToken';
+import { sessaoAindaValida } from '../sessionCutoff';
+import { cortesDeSessao } from '../sessionCutoffPg';
 
 /** Sessao (cookie) de usuario admin/superadmin, conferida no banco. */
 async function sessaoDeAdmin(req: any): Promise<boolean> {
@@ -370,6 +372,18 @@ app.post('/api/webhook/sales/:provider/:token', express.raw({ type: '*/*', limit
 // Middleware JWT leve para injetar req.user (opcional — rotas públicas não precisam)
 // cookieParser + json parser registrados ANTES do marketplace para req.cookies e req.body funcionarem
 app.use(cookieParser());
+// Sessao do navegador emitida antes do corte do usuario (ex.: definiu a primeira senha e pediu para derrubar as
+// outras) deixa de valer em TODA rota: o cookie e descartado antes de qualquer handler (tRPC e Express).
+app.use(async (req: Request, _res: Response, next: NextFunction) => {
+  try {
+    const token = req.cookies?.token;
+    if (token && process.env.JWT_SECRET) {
+      const lido = await lerTokenDeLogin(token, process.env.JWT_SECRET);
+      if (lido && !sessaoAindaValida(lido.iat, await cortesDeSessao.corteDe(lido.userId))) delete req.cookies.token;
+    }
+  } catch { /* falha aberta: nunca derruba a requisicao por causa do corte */ }
+  next();
+});
 app.use(json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
