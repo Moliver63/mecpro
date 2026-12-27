@@ -33,7 +33,7 @@ import { chamarCloudflareWorkersAI, cloudflareWorkersAIConfigurado } from "./ai-
 import { ctasSemPromessaNaoConfirmada, REGRA_OFERTA_PARA_PROMPT } from "./campaignOfferGuard";
 import { buildCampaignFacts, formatCampaignFactsForPrompt, validateCampaignFactIntegrity, resolveIsRealEstate, type CampaignFacts } from "./campaignFactGuard";
 import { alinharObjetivosAninhados, formatoDeMidiaParaAuditoria } from "./campaignRuleRetrieval";
-import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, creativeTextIssues, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
+import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, creativeTextIssues, repararRoteiros, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
 import { completeGeminiText } from "./geminiResponse";
 import { buildOperationalLessonsContext } from "./systemMemory";
 import { evaluateCampaignQualityGates } from "../shared/campaignQualityGate";
@@ -10018,6 +10018,16 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
       const feedback = `Repare somente ${fields.join(", ")}, repetidos em outro card. Nao repita estes textos: ${JSON.stringify(siblings.map(c => ({ headline: c.headline, description: c.description })))}. Use apenas fatos confirmados.\n`;
       improvedList[index] = await improveCreativeIfWeak(improvedList[index], index, fields, feedback, siblings);
     }
+    // Card de video sem roteiro: repara so aquele card (campo script), no maximo REPAROS_DE_ROTEIRO_MAX vezes,
+    // em vez de derrubar a campanha inteira. O que sobrar sai em `issues` com o numero do card e o motivo.
+    const reparoRoteiro = await repararRoteiros(improvedList, (card, i, tentativa) => improveCreativeIfWeak(
+      card, i, ["script"],
+      `O campo script (roteiro do video) deste card esta vazio (tentativa ${tentativa}). Escreva somente o roteiro, em ate ${CREATIVE_TEXT_LIMITS.script} caracteres, sem inventar fatos que nao estejam nos dados confirmados.`,
+    ));
+    if (reparoRoteiro.reparados.length || reparoRoteiro.falhas.length) {
+      log.warn("ai", "Reparo de roteiro por card", { reparados: reparoRoteiro.reparados.map(i => i + 1), semRoteiro: reparoRoteiro.falhas.map(i => i + 1) });
+    }
+    reparoRoteiro.lista.forEach((c, i) => { improvedList[i] = c; });
     const issues = improvedList.flatMap((c, index) => [
       ...creativeTextIssues(c).map(issue => `card ${index + 1}: ${issue}`),
       ...(isCarousel ? duplicateCreativeFields(improvedList, index).map(field => `card ${index + 1}: ${field} repetido`) : []),

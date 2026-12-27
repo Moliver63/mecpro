@@ -42,3 +42,15 @@ contra `null`. Codigo: `CAMPOS_OPCIONAIS_NULL_OK` em `server/creativeRewriteGuar
 Caso real: campanha da Shadia Hasan, Groq devolveu os quatro criativos sem
 `pain`/`solution` e, com Gemini 403 e Cloudflare 410, nao havia quem consertasse;
 a geracao era barrada por um campo que nao e exigido.
+
+## Roteiro de card de vídeo (2026-12-27)
+
+`script` é opcional em anúncio comum (nulo ou ausente passa). Em card de **vídeo**
+(`format`, `type`, `mediaType` ou `creativeType` com vídeo, reels ou stories) o
+roteiro é a própria peça: se vier nulo ou vazio, só aquele card é reparado
+(`repararRoteiros`, campo `script`, no máximo `REPAROS_DE_ROTEIRO_MAX` = 2
+tentativas por card, sem tocar nos outros cards, na mídia nem na ordem). Se
+ainda faltar, a geração falha com `card N: script: roteiro ausente (obrigatorio
+em anuncio de video)`, que traduz para a mensagem fixa de reparo em
+`shared/generationErrors.ts`. O roteiro nunca é inventado fora do reparo por IA, que
+passa pelo Fact Guard como qualquer outro campo.

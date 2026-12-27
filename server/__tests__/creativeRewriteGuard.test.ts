@@ -187,3 +187,52 @@ test("repairCreativeFields trata opcional null como ausente", () => {
   const r = repairCreativeFields({ ...clean, script: null }, { ...clean, script: null }, facts);
   assert.deepEqual(r.rejected, []);
 });
+
+// ── P0-4 (27/12/2026): roteiro de card de video ──────────────────────────────
+import { ehCardDeVideo, roteiroFaltando, repararRoteiros, creativeTextIssues as issuesDeTexto, MOTIVO_ROTEIRO_AUSENTE, REPAROS_DE_ROTEIRO_MAX } from "../creativeRewriteGuard";
+
+const cardOk = { headline: "Titulo valido", description: "Descricao curta", copy: "Texto do anuncio com tamanho suficiente.", hook: "Gancho do anuncio", cta: "Saiba mais" };
+
+test("roteiro: so e obrigatorio em card de video; em imagem null/ausente passa", () => {
+  assert.equal(roteiroFaltando({ ...cardOk, format: "image", script: null }), false);
+  assert.equal(roteiroFaltando({ ...cardOk, script: null }), false);
+  assert.equal(roteiroFaltando({ ...cardOk, format: "video", script: null }), true);
+  assert.equal(roteiroFaltando({ ...cardOk, mediaType: "Reels", script: "   " }), true);
+  assert.equal(roteiroFaltando({ ...cardOk, format: "video", script: "Cena 1: abre no produto." }), false);
+  assert.equal(ehCardDeVideo({ type: "carousel" }), false);
+});
+
+test("falha que sobra identifica o motivo; imagem com roteiro nulo nao gera problema", () => {
+  assert.ok(issuesDeTexto({ ...cardOk, format: "video", script: null }).includes(`script: ${MOTIVO_ROTEIRO_AUSENTE}`));
+  assert.deepEqual(issuesDeTexto({ ...cardOk, format: "image", script: null }), []);
+});
+
+test("repararRoteiros: conserta so o card defeituoso e deixa os outros (e a ordem) intocados", async () => {
+  const lista = [{ ...cardOk, format: "video", script: "Roteiro 1" }, { ...cardOk, format: "video", script: null, id: "x" }, { ...cardOk, format: "image", script: null }];
+  const chamadas: number[] = [];
+  const r = await repararRoteiros(lista, async (c, i) => { chamadas.push(i); return { ...c, script: "Roteiro novo" }; });
+  assert.deepEqual(chamadas, [1]);
+  assert.deepEqual(r.reparados, [1]); assert.deepEqual(r.falhas, []);
+  assert.equal(r.lista[1].script, "Roteiro novo"); assert.equal(r.lista[1].id, "x");
+  assert.equal(r.lista[0], lista[0]); assert.equal(r.lista[2], lista[2]);
+});
+
+test("repararRoteiros: respeita o limite de tentativas e reporta o card que nao se recuperou", async () => {
+  let n = 0;
+  const r = await repararRoteiros([{ ...cardOk, format: "video", script: null }], async (c) => { n++; return { ...c, script: "" }; });
+  assert.equal(n, REPAROS_DE_ROTEIRO_MAX);
+  assert.deepEqual(r.falhas, [0]);
+});
+
+test("repararRoteiros: erro do provedor numa tentativa nao derruba; a proxima pode resolver", async () => {
+  let n = 0;
+  const r = await repararRoteiros([{ ...cardOk, format: "video", script: null }], async (c) => { n++; if (n === 1) throw new Error("provedor fora"); return { ...c, script: "ok" }; });
+  assert.deepEqual(r.reparados, [0]); assert.equal(n, 2);
+});
+
+test("ai.ts chama o reparo antes de montar a lista de problemas", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ai = readFileSync(new URL("../ai.ts", import.meta.url), "utf8");
+  const a = ai.indexOf("await repararRoteiros(improvedList");
+  assert.ok(a > 0 && a < ai.indexOf("const issues = improvedList.flatMap"));
+});

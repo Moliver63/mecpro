@@ -119,10 +119,55 @@ export function opcionalVazio(creative: any, campo: string): boolean {
     && typeof creative?.[campo] === "string" && !creative[campo].trim());
 }
 
+/**
+ * Roteiro (P0-4, 27/12/2026). Em anuncio comum `script` e opcional (null/ausente passa). Em card de VIDEO
+ * o roteiro e a propria peca: sem ele o criativo nao pode ser montado. Nesse caso o card e reparado sozinho
+ * (so o campo `script`, com limite de tentativas) e, se ainda faltar, a falha diz o card e o motivo.
+ */
+export const MOTIVO_ROTEIRO_AUSENTE = "roteiro ausente (obrigatorio em anuncio de video)";
+export function ehCardDeVideo(creative: any): boolean {
+  return [creative?.format, creative?.type, creative?.mediaType, creative?.creativeType]
+    .some((v) => typeof v === "string" && /v[ií]deo|video|reels?|stories/i.test(v));
+}
+export function roteiroFaltando(creative: any): boolean {
+  if (!ehCardDeVideo(creative)) return false;
+  const s = creative?.script;
+  return typeof s !== "string" || !s.trim();
+}
+export const REPAROS_DE_ROTEIRO_MAX = 2;
+
+/**
+ * Repara so os cards de video sem roteiro, um a um, ate `max` tentativas por card. Devolve a lista nova
+ * (mesma ordem; midia e posicao intocadas) e os cards que continuam sem roteiro. `reparar` e quem chama a IA.
+ */
+export async function repararRoteiros(
+  lista: any[],
+  reparar: (card: any, index: number, tentativa: number) => Promise<any>,
+  max: number = REPAROS_DE_ROTEIRO_MAX,
+): Promise<{ lista: any[]; reparados: number[]; falhas: number[] }> {
+  const saida = [...lista];
+  const reparados: number[] = [];
+  const falhas: number[] = [];
+  for (let i = 0; i < saida.length; i++) {
+    if (!roteiroFaltando(saida[i])) continue;
+    let ok = false;
+    for (let t = 1; t <= max && !ok; t++) {
+      try {
+        const novo = await reparar(saida[i], i, t);
+        if (novo && !roteiroFaltando(novo)) { saida[i] = novo; ok = true; }
+      } catch { /* proxima tentativa; o motivo final sai em creativeTextIssues */ }
+    }
+    (ok ? reparados : falhas).push(i);
+  }
+  return { lista: saida, reparados, falhas };
+}
+
 export function creativeTextIssues(creative: any): string[] {
   const texts = Object.fromEntries(Object.keys(CREATIVE_TEXT_LIMITS).filter(k => creative[k] !== undefined && !opcionalVazio(creative, k) && !opcionalNulo(creative, k)).map(k => [k, creative[k]]));
   const result = rewriteSchema.safeParse(texts);
-  return result.success ? [] : result.error.issues.map(i => `${i.path.join(".")}: ${i.message}`);
+  const problemas = result.success ? [] : result.error.issues.map(i => `${i.path.join(".")}: ${i.message}`);
+  if (roteiroFaltando(creative)) problemas.push(`script: ${MOTIVO_ROTEIRO_AUSENTE}`);
+  return problemas;
 }
 
 function applyTextPatch(original: any, patch: Record<string, string>) {
