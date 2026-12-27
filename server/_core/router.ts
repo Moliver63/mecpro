@@ -15469,7 +15469,28 @@ const invitesRouter = router({
     }),
 });
 
+const servicosRouter = router({
+  /**
+   * Estado real dos servicos exibido em Configuracoes. Nunca devolve chave,
+   * prefixo, nome de variavel ou mensagem de erro. Detalhe por provedor so
+   * para admin (DECISAO DO MICHEL: o que o cliente final ve alem do estado).
+   */
+  saude: protectedProcedure.query(async ({ ctx }) => {
+    const { indisponibilidadeDoProvedor, PROVEDORES_DO_CHAT } = await import("../chat");
+    const { classificarSaudeDaIA, ultimaTentativaDe, estadoDeConfiguracao } = await import("../aiProviderStatus");
+    const instantaneo = PROVEDORES_DO_CHAT.map(id => ({ id: id as string, motivo: indisponibilidadeDoProvedor(id).codigo, ultima: ultimaTentativaDe(id) }));
+    const saude = classificarSaudeDaIA(instantaneo);
+    const ehAdmin = ["admin", "superadmin"].includes((ctx.user as any)?.role);
+    return {
+      ia: { estado: saude.estado, mensagem: saude.mensagem, provedores: ehAdmin ? saude.provedores : undefined },
+      stripe: estadoDeConfiguracao(process.env.STRIPE_SECRET_KEY),
+      resend: estadoDeConfiguracao(process.env.RESEND_API_KEY),
+    };
+  }),
+});
+
 export const appRouter = router({
+  servicos: servicosRouter,
   auth: authRouter,
   invites: invitesRouter,
   projects: projectsRouter,

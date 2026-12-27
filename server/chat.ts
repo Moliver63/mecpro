@@ -1,3 +1,4 @@
+import { anotarTentativaDeProvedor } from "./aiProviderStatus";
 import { resolverNomeDaEmpresa, PERGUNTA_NOME_DA_EMPRESA } from "./chatProfileName";
 import crypto from "node:crypto";
 import os from "node:os";
@@ -189,6 +190,28 @@ function clienteGemini(chave: string): GoogleGenAI {
   if (!c) { c = new GoogleGenAI({ apiKey: chave }); _clientesGemini.set(chave, c); }
   return c;
 }
+
+/**
+ * Fonte UNICA da disponibilidade dos provedores do chat. Usada pela cadeia
+ * (indisponivelPorque) e pelo estado exibido em Configuracoes, para os dois
+ * nunca divergirem. `texto` e interno (log); `codigo` e o que sai da API.
+ */
+export function indisponibilidadeDoProvedor(id: string): { texto: string | null; codigo: "ok" | "nao_configurado" | "em_pausa" | "sem_chave_disponivel" } {
+  const pausa = (naoConfig: string, configurado: boolean) => {
+    if (!configurado) return { texto: naoConfig, codigo: "nao_configurado" as const };
+    const m = quedaDeProvedor.motivo(id);
+    return m ? { texto: m, codigo: "em_pausa" as const } : { texto: null, codigo: "ok" as const };
+  };
+  switch (id) {
+    case "gemini": return proximaChaveGemini() ? { texto: null, codigo: "ok" } : { texto: "nenhuma chave disponivel (todas rejeitadas, negadas ou com cota esgotada)", codigo: ALL_GEMINI_KEYS.length ? "sem_chave_disponivel" : "nao_configurado" };
+    case "cloudflare": return pausa("CLOUDFLARE_ACCOUNT_ID ou CLOUDFLARE_API_TOKEN nao configurado", cloudflareWorkersAIConfigurado());
+    case "deepseek": return pausa("DEEPSEEK_API_KEY nao configurada", !!process.env.DEEPSEEK_API_KEY?.trim());
+    case "groq": return pausa("GROQ_API_KEY nao configurada", !!process.env.GROQ_API_KEY);
+    case "openrouter": return pausa("OPENROUTER_API_KEY nao configurada", !!process.env.OPENROUTER_API_KEY);
+    default: return { texto: "provedor desconhecido", codigo: "nao_configurado" };
+  }
+}
+export const PROVEDORES_DO_CHAT = ["gemini", "cloudflare", "deepseek", "groq", "openrouter"] as const;
 
 function poolChavesGemini(): string[] {
   return ALL_GEMINI_KEYS;
@@ -2651,22 +2674,22 @@ chatRouter.post("/", authChat, chatSessionMiddleware, (req: any, _res, next) => 
   const chaveDeepSeek = process.env.DEEPSEEK_API_KEY?.trim() || "";
   const comQueda = (id: string, fn: () => Promise<RespostaChat>) => envolverComQueda(quedaDeProvedor, id, fn, userId);
   const provedores: Array<Provedor<RespostaChat>> = [
-    { id: "gemini", modelo: () => MODELO_GEMINI, indisponivelPorque: () => (proximaChaveGemini() ? null : "nenhuma chave disponivel (todas rejeitadas, negadas ou com cota esgotada)"),
+    { id: "gemini", modelo: () => MODELO_GEMINI, indisponivelPorque: () => indisponibilidadeDoProvedor("gemini").texto,
       tentar: () => tentarComGemini(mensagens, userId, attachments, req.chatSessionId, velocidade) },
-    { id: "cloudflare", modelo: () => MODELO_CLOUDFLARE, indisponivelPorque: () => (cloudflareWorkersAIConfigurado() ? quedaDeProvedor.motivo("cloudflare") : "CLOUDFLARE_ACCOUNT_ID ou CLOUDFLARE_API_TOKEN nao configurado"),
+    { id: "cloudflare", modelo: () => MODELO_CLOUDFLARE, indisponivelPorque: () => indisponibilidadeDoProvedor("cloudflare").texto,
       tentar: comQueda("cloudflare", () => tentarComCloudflare(mensagens, userId, attachments, req.chatSessionId, velocidade)) },
-    { id: "deepseek", modelo: () => (MODELO_DEEPSEEK_CHAT.trim() || "deepseek-chat"), indisponivelPorque: () => (!chaveDeepSeek ? "DEEPSEEK_API_KEY nao configurada" : quedaDeProvedor.motivo("deepseek")),
+    { id: "deepseek", modelo: () => (MODELO_DEEPSEEK_CHAT.trim() || "deepseek-chat"), indisponivelPorque: () => indisponibilidadeDoProvedor("deepseek").texto,
       tentar: comQueda("deepseek", () => tentarComDeepSeek(mensagens, userId, attachments, req.chatSessionId, velocidade)) },
-    { id: "groq", modelo: () => MODELO_GROQ, indisponivelPorque: () => (process.env.GROQ_API_KEY ? quedaDeProvedor.motivo("groq") : "GROQ_API_KEY nao configurada"),
+    { id: "groq", modelo: () => MODELO_GROQ, indisponivelPorque: () => indisponibilidadeDoProvedor("groq").texto,
       tentar: comQueda("groq", () => tentarComGroq(mensagens, userId, attachments, req.chatSessionId, velocidade)) },
-    { id: "openrouter", modelo: () => MODELO_OPENROUTER, indisponivelPorque: () => (process.env.OPENROUTER_API_KEY ? quedaDeProvedor.motivo("openrouter") : "OPENROUTER_API_KEY nao configurada"),
+    { id: "openrouter", modelo: () => MODELO_OPENROUTER, indisponivelPorque: () => indisponibilidadeDoProvedor("openrouter").texto,
       tentar: comQueda("openrouter", () => tentarComOpenRouter(mensagens, userId, attachments, req.chatSessionId, velocidade)) },
   ];
   const cadeia = await executarCadeia(provedores, {
     saude: saudeDosProvedores,
     aoIniciarProvedor: () => iniciarNovaTentativaDoLivro(),
     usuario: userId,
-    telemetria: { requestId: novoRequestId(), aoTentativa: (e) => registrarTentativa(log, e), aoConcluir: (r) => registrarResumo(log, r) },
+    telemetria: { requestId: novoRequestId(), aoTentativa: (e) => { anotarTentativaDeProvedor(e); registrarTentativa(log, e); }, aoConcluir: (r) => registrarResumo(log, r) },
     aoRegistrar: ({ id, evento, detalhe }) => log.warn("chat", `Provedor ${id} ${evento}`, { userId, detalhe: redactProviderSecrets(detalhe) }),
   });
   if (cadeia.ok === true) return finish(cadeia.resultado);
