@@ -35,7 +35,7 @@ import * as db from "../db";
 import { getDb, getPool } from "../db";
 import { and, eq, max, min, or } from "drizzle-orm";
 import { apiIntegrations as integrations, userAlertConfigs } from "../schema";
-import { SignJWT } from "jose";
+import { emitirTokenDeLogin } from "../sessionToken";
 import { validateCode, type ValidatedCode } from "./pixBoletoValidator";
 import { ENV } from "./env";
 import { SENHA_MIN } from "../passwordSetup";
@@ -972,9 +972,7 @@ const authRouter = router({
       }
 
       log.auth("login", "Success", { userId: (user as any)!.id, role: (user as any).role });
-      const token = await new SignJWT({ userId: user.id })
-        .setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("7d")
-        .sign(new TextEncoder().encode(ENV.JWT_SECRET));
+      const token = await emitirTokenDeLogin({ id: user.id }, ENV.JWT_SECRET);
       ctx.res.cookie("token", token, { httpOnly: true, secure: ENV.NODE_ENV === "production", sameSite: "lax", maxAge: 7 * 24 * 60 * 60 * 1000 });
       // Contas unificadas: login pendente (ex.: Facebook) vira vínculo depois que a pessoa prova a posse com a senha.
       try {

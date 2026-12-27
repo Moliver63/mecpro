@@ -168,6 +168,7 @@ import * as db from '../db.js';
 import { getPool } from '../db.js';
 import { assertCampaignOwner, assertCompetitorOwner, ehAdmin } from '../ownership';
 import { userIdDoPayload } from '../sessionUserId';
+import { emitirTokenDeLogin } from '../sessionToken';
 
 /** Sessao (cookie) de usuario admin/superadmin, conferida no banco. */
 async function sessaoDeAdmin(req: any): Promise<boolean> {
@@ -1315,13 +1316,7 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
         const user = req.user as any;
         if (!user) return res.redirect('/login?error=oauth_failed');
 
-        const { SignJWT } = await import('jose');
-        const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
-        const token = await new SignJWT({ userId: user.id, role: user.role })
-          .setProtectedHeader({ alg: 'HS256' })
-          .setIssuedAt()
-          .setExpirationTime('7d')
-          .sign(secret);
+        const token = await emitirTokenDeLogin({ id: user.id, role: user.role }, process.env.JWT_SECRET!);
 
         res.cookie('token', token, {
           httpOnly: true,

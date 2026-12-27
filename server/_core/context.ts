@@ -1,20 +1,11 @@
 import type { CreateExpressContextOptions } from "@trpc/server/adapters/express";
-import { jwtVerify } from "jose";
 import { ENV } from "./env";
 import { getUserById } from "../db";
+import { usuarioDaSessao } from "../sessionToken";
 
 export async function createContext({ req, res }: CreateExpressContextOptions) {
-  let user = null;
-  let sessionIat: number | null = null; // segundos; so existe em sessoes novas (setIssuedAt)
-  try {
-    const token = req.cookies?.token;
-    if (token) {
-      const secret = new TextEncoder().encode(ENV.JWT_SECRET);
-      const { payload } = await jwtVerify(token, secret);
-      user = await getUserById(payload.userId as number);
-      sessionIat = typeof payload.iat === "number" ? payload.iat : null;
-    }
-  } catch {}
+  // sessionIat (segundos) so existe em sessoes novas (setIssuedAt). Ver server/sessionToken.ts.
+  const { user, sessionIat } = await usuarioDaSessao(req.cookies?.token, { segredo: ENV.JWT_SECRET, buscarUsuario: getUserById });
   return { req, res, user, sessionIat };
 }
 

@@ -2,6 +2,8 @@ import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { OwnershipStore } from "../ownership";
+import { contextoPorLogin, contextoSemLogin, tokenDeLoginDe } from "./helpers/sessao";
+import { usuarioDaSessao } from "../sessionToken";
 
 // Rota REAL do tRPC (appRouter.createCaller), sem banco: o contexto injeta uma loja de dono em memoria.
 // Usuario A (id 10) tem o projeto 1 e a campanha 100. Usuario B (id 20) tem o projeto 2 e a campanha 200.
@@ -20,9 +22,16 @@ const loja: OwnershipStore = {
 };
 
 let appRouter: any;
-before(async () => { ({ appRouter } = await import("../_core/router")); });
+// O usuario de cada caso vem de um token de login emitido de verdade (nunca de um objeto montado a mao).
+const CTX: { A: any; ADMIN: any; anonimo: any } = { A: null, ADMIN: null, anonimo: null };
+before(async () => {
+  ({ appRouter } = await import("../_core/router"));
+  CTX.A = await contextoPorLogin(A, [A, ADMIN]);
+  CTX.ADMIN = await contextoPorLogin(ADMIN, [A, ADMIN]);
+  CTX.anonimo = await contextoSemLogin();
+});
 
-const chamar = (user: any) => appRouter.createCaller({ req: {}, res: {}, user, sessionIat: null, lojaDeDono: loja });
+const chamar = (ctx: any) => appRouter.createCaller({ req: {}, res: {}, ...ctx, lojaDeDono: loja });
 const ENTRADA_GERAR = (projectId: number) => ({ projectId, name: "Teste", objective: "leads", platform: "meta", budget: 50, duration: 7 });
 
 async function codigo(p: Promise<unknown>): Promise<{ code: string; message: string } | null> {
@@ -30,35 +39,35 @@ async function codigo(p: Promise<unknown>): Promise<{ code: string; message: str
 }
 
 test("campaigns.generate: usuario A com projeto do usuario B recebe NOT_FOUND", async () => {
-  const r = await codigo(chamar(A).campaigns.generate(ENTRADA_GERAR(2)));
+  const r = await codigo(chamar(CTX.A).campaigns.generate(ENTRADA_GERAR(2)));
   assert.equal(r?.code, "NOT_FOUND");
   assert.equal(r?.message, "Projeto não encontrado.");
 });
 
 test("campaigns.generate: projeto inexistente da a mesma resposta (nao revela existencia)", async () => {
-  const alheio = await codigo(chamar(A).campaigns.generate(ENTRADA_GERAR(2)));
-  const inexistente = await codigo(chamar(A).campaigns.generate(ENTRADA_GERAR(999)));
+  const alheio = await codigo(chamar(CTX.A).campaigns.generate(ENTRADA_GERAR(2)));
+  const inexistente = await codigo(chamar(CTX.A).campaigns.generate(ENTRADA_GERAR(999)));
   assert.deepEqual(alheio, inexistente);
 });
 
 test("campaigns.generate: o dono passa da checagem (falha depois, so porque o banco do teste e inalcancavel)", async () => {
-  const r = await codigo(chamar(A).campaigns.generate(ENTRADA_GERAR(1)));
+  const r = await codigo(chamar(CTX.A).campaigns.generate(ENTRADA_GERAR(1)));
   assert.notEqual(r?.code, "NOT_FOUND", "o proprio projeto nao pode ser recusado como alheio");
   assert.notEqual(r?.message, "Projeto não encontrado.");
 });
 
 test("campaigns.generate: admin passa da checagem de dono; sem login e UNAUTHORIZED", async () => {
-  const admin = await codigo(chamar(ADMIN).campaigns.generate(ENTRADA_GERAR(2)));
+  const admin = await codigo(chamar(CTX.ADMIN).campaigns.generate(ENTRADA_GERAR(2)));
   assert.notEqual(admin?.message, "Projeto não encontrado.");
-  const anonimo = await codigo(chamar(null).campaigns.generate(ENTRADA_GERAR(1)));
+  const anonimo = await codigo(chamar(CTX.anonimo).campaigns.generate(ENTRADA_GERAR(1)));
   assert.equal(anonimo?.code, "UNAUTHORIZED");
 });
 
 test("rotas que so contam com o middleware: projeto de outro cliente da NOT_FOUND antes de tocar o banco", async () => {
   const casos: Array<[string, () => Promise<unknown>]> = [
-    ["clientProfile.get", () => chamar(A).clientProfile.get({ projectId: 2 })],
-    ["competitors.list", () => chamar(A).competitors.list({ projectId: 2 })],
-    ["campaigns.list", () => chamar(A).campaigns.list({ projectId: 2 })],
+    ["clientProfile.get", () => chamar(CTX.A).clientProfile.get({ projectId: 2 })],
+    ["competitors.list", () => chamar(CTX.A).competitors.list({ projectId: 2 })],
+    ["campaigns.list", () => chamar(CTX.A).campaigns.list({ projectId: 2 })],
   ];
   for (const [nome, chamada] of casos) {
     const r = await codigo(chamada());
@@ -68,7 +77,7 @@ test("rotas que so contam com o middleware: projeto de outro cliente da NOT_FOUN
 
 test("rotas com projeto proprio e campanha de outro projeto: NOT_FOUND", async () => {
   // campanha 200 e do projeto 2; usar com o projeto 1 (perfil do cliente A) tambem recusa.
-  const r = await codigo(chamar(A).clientProfile.get({ projectId: 1, campaignId: 200 } as any));
+  const r = await codigo(chamar(CTX.A).clientProfile.get({ projectId: 1, campaignId: 200 } as any));
   assert.equal(r?.code, "NOT_FOUND");
 });
 
@@ -96,4 +105,16 @@ test("nenhuma rota publica recebe projectId, campaignId ou competitorId numerico
     }
   }
   assert.deepEqual(achados, []);
+});
+
+test("token de login real chega ao usuario; token de outra chave ou adulterado vira sem login (UNAUTHORIZED)", async () => {
+  const ok = await tokenDeLoginDe(A);
+  const certo = await usuarioDaSessao(ok, { segredo: "segredo-so-de-teste-0123456789abcdef0123456789", buscarUsuario: async (id) => (id === A.id ? A : null) });
+  assert.equal((certo.user as any)?.id, A.id);
+  for (const ruim of [await tokenDeLoginDe(A, { segredo: "outra-chave-de-teste-0123456789abcdef0123456789" }), ok.slice(0, -3) + "xyz", "lixo", ""]) {
+    const r = await usuarioDaSessao(ruim, { segredo: "segredo-so-de-teste-0123456789abcdef0123456789", buscarUsuario: async () => A });
+    assert.equal(r.user, null);
+    const e = await codigo(chamar({ ...r }).campaigns.generate(ENTRADA_GERAR(1)));
+    assert.equal(e?.code, "UNAUTHORIZED");
+  }
 });

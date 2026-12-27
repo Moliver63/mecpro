@@ -86,15 +86,19 @@ test("conta que ja tem senha nao usa este caminho; corrida entre janelas nao sob
 });
 
 test("todas as emissoes de sessao gravam iat (sem isso nenhuma sessao seria 'recente')", () => {
+  // as tres emissoes (senha, Google, Facebook) passam pelo emissor unico, que grava iat
   for (const f of ["../_core/router.ts", "../_core/index.ts", "../facebookLoginRoutes.ts"]) {
     const src = readFileSync(new URL(f, import.meta.url), "utf8");
-    const n = (src.match(/new SignJWT\(/g) ?? []).length;
-    const ok = (src.match(/\.setIssuedAt\(\)/g) ?? []).length;
-    assert.ok(n > 0 && ok >= n, `${f}: ${ok}/${n}`);
+    assert.match(src, /emitirTokenDeLogin\(/, f);
+    assert.doesNotMatch(src, /new SignJWT\(/, `${f}: emissao fora do emissor unico`);
   }
+  const emissor = readFileSync(new URL("../sessionToken.ts", import.meta.url), "utf8");
+  assert.match(emissor, /\.setIssuedAt\(iat\)/);
   const ctx = readFileSync(new URL("../_core/context.ts", import.meta.url), "utf8");
-  assert.match(ctx, /sessionIat = typeof payload\.iat === "number"/);
+  assert.match(ctx, /usuarioDaSessao\(/);
+  assert.match(ctx, /sessionIat/);
 });
+
 
 test("router e telas: sessao antiga vira FORBIDDEN, tela oferece entrar de novo pelo Google; hasPassword nao devolve hash", () => {
   const r = readFileSync(new URL("../_core/router.ts", import.meta.url), "utf8");

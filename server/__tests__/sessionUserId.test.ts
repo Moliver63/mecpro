@@ -2,16 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { SignJWT, jwtVerify } from "jose";
+import { jwtVerify } from "jose";
 import { userIdDoPayload } from "../sessionUserId";
+import { tokenDeLoginDe, SEGREDO_DE_TESTE } from "./helpers/sessao";
 
-const chave = new TextEncoder().encode("segredo-so-de-teste-0123456789abcdef0123456789");
+const chave = new TextEncoder().encode(SEGREDO_DE_TESTE);
 
 test("token emitido pelo login (so userId, sem sub) devolve o id do usuario", async () => {
-  // mesma forma do login por senha, Google e Facebook: new SignJWT({ userId }) ... setIssuedAt().setExpirationTime("7d")
-  const token = await new SignJWT({ userId: 42, role: "user" }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("7d").sign(chave);
+  // o MESMO emissor do login por senha, Google e Facebook (server/sessionToken.ts), nunca um token escrito a mao
+  const token = await tokenDeLoginDe({ id: 42, role: "user" });
   const { payload } = await jwtVerify(token, chave);
   assert.equal((payload as any).sub, undefined, "premissa: nenhum JWT emitido tem sub");
+  assert.equal(typeof (payload as any).iat, "number");
   assert.equal(userIdDoPayload(payload), 42);
 });
 

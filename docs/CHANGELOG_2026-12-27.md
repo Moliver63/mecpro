@@ -91,3 +91,9 @@ Pendentes (decisao do Michel ou fora do escopo):
 - Achado pelo Goldfish e confirmado: login por senha, Google e Facebook emitem JWT com `userId`, nunca `sub`. `/api/campaigns/generation-status` (P0-6, escrito nesta rodada copiando o padrao), `/api/campaigns/latest` e o status do concorrente liam `payload.sub` e respondiam sempre vazio. Ou seja, o polling pos-timeout da geracao nao funcionava em producao.
 - `server/sessionUserId.ts` (`userIdDoPayload`: `userId`, depois `sub`, so inteiro positivo) usado nos tres endpoints; a checagem de dono por SQL ou `assertCompetitorOwner` continua igual. Teste com JWT assinado no formato real do login, e guarda contra voltar a ler `payload.sub`.
 - Efeito a observar apos o deploy: `/api/campaigns/latest` e o status do concorrente, que estavam inertes desde antes, passam a responder.
+
+## Criterio novo: teste de rota usa o token que o login emite (decisao do Michel)
+
+- `server/sessionToken.ts`: emissor unico do token de login (3 pontos de producao passam por ele), leitor e `usuarioDaSessao` (o `createContext` agora usa). Sem mudanca de formato: `{ userId, role? }`, `iat`, 7 dias.
+- Helper `server/__tests__/helpers/sessao.ts` e guarda `tokensDeTeste.test.ts`; testes de rota existentes revisados e ajustados. Detalhes e tabela em `docs/TESTES_DE_ROTA.md`.
+
