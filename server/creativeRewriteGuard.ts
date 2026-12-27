@@ -230,7 +230,9 @@ function applyTextPatch(original: any, patch: Record<string, string>) {
 /** Accept independent valid fields without discarding them because a sibling failed.
  * The caller must still audit the complete campaign before saving/publication. */
 export function repairCreativeFields(original: any, response: unknown, facts: CampaignFacts,
-  fields: CreativeTextField[] = Object.keys(CREATIVE_TEXT_LIMITS) as CreativeTextField[]) {
+  fields: CreativeTextField[] = Object.keys(CREATIVE_TEXT_LIMITS) as CreativeTextField[],
+  /** Campos que TEM de vir na resposta mesmo com original nulo (ex.: script de card de video sem roteiro). */
+  obrigatorios: CreativeTextField[] = []) {
   if (!response || typeof response !== "object" || Array.isArray(response)) throw new Error("rewrite_invalid_schema: objeto de textos esperado");
   const input = semOpcionaisNulos(response) as Record<string, unknown>;
   if (Object.keys(input).some(key => !(key in CREATIVE_TEXT_LIMITS))) throw new Error("rewrite_invalid_schema: campo nao autorizado");
@@ -240,7 +242,7 @@ export function repairCreativeFields(original: any, response: unknown, facts: Ca
   for (const field of fields) {
     if (field === "bodyText" && input.copy !== undefined && fields.includes("copy")) continue;
     if (field === "shortDescription" && input.description !== undefined && fields.includes("description")) continue;
-    if (["pain", "solution", "script", "bodyText", "shortDescription"].includes(field) && original[field] == null && input[field] === undefined) continue;
+    if (["pain", "solution", "script", "bodyText", "shortDescription"].includes(field) && original[field] == null && input[field] === undefined && !obrigatorios.includes(field)) continue;
     const result = z.string().trim().min(1).max(CREATIVE_TEXT_LIMITS[field]).safeParse(input[field]);
     let reason = result.success ? "" : `use de 1 a ${CREATIVE_TEXT_LIMITS[field]} caracteres`;
     if (result.success) {

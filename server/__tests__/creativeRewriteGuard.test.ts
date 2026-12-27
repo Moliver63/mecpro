@@ -302,3 +302,35 @@ test("o gerador grava a midia antes do reparo de roteiro e passa o formato pedid
   assert.ok(grava > 0 && reparo > 0 && grava < reparo, "gravarMidiaDosCards deve vir antes de repararRoteiros");
   assert.match(ai, /mediaFormat:\s+input\.mediaFormat,\n\s+\};\n\s+const enrichedCreatives = await enrichCreativesWithScoresAndImages\(parsedCreatives, contextoDeEnriquecimento\)/);
 });
+
+// ── Reparo de roteiro: o script tem de vir quando o card de video esta sem roteiro ──
+test("reparo: script nulo + modelo nao devolve script = rejeitado quando e obrigatorio", () => {
+  const card = { ...cardOk, format: "Vídeo 15s", script: null } as any;
+  const semScript: any = { headline: cardOk.headline, description: cardOk.description, copy: cardOk.copy, hook: cardOk.hook, cta: cardOk.cta };
+  // comportamento antigo (campo opcional): o script e ignorado sem rejeitar, o reparo "passa" sem roteiro
+  const opcional = repairCreativeFields(card, semScript, facts, ["script"]);
+  assert.deepEqual(opcional.accepted, []);
+  assert.deepEqual(opcional.rejected, []);
+  // obrigatorio: sem script na resposta o campo e rejeitado, com motivo
+  const obrigatorio = repairCreativeFields(card, semScript, facts, ["script"], ["script"]);
+  assert.deepEqual(obrigatorio.rejected, ["script"]);
+  assert.ok(obrigatorio.issues.some((i) => i.startsWith("script:")));
+});
+
+test("reparo: script valido e aceito e grava so o script", () => {
+  const card = { ...cardOk, format: "Vídeo 15s", script: null } as any;
+  const resposta: any = { ...cardOk, script: "Cena 1: abre no produto. Narração: conheça. CTA: fale agora." };
+  const r = repairCreativeFields(card, resposta, facts, ["script"], ["script"]);
+  assert.deepEqual(r.accepted, ["script"]);
+  assert.equal(r.candidate.script, resposta.script);
+  assert.equal(r.candidate.headline, card.headline, "o resto do card nao muda");
+  assert.equal(roteiroFaltando(r.candidate), false);
+});
+
+test("o gerador exige o roteiro no prompt e no reparo quando o card de video esta sem ele", () => {
+  const ai = lerFonte(new URL("../ai.ts", import.meta.url), "utf8");
+  assert.match(ai, /const exigeRoteiro = roteiroFaltando\(current\);/);
+  assert.match(ai, /- script: OBRIGATÓRIO\. Este é um anúncio de vídeo/);
+  assert.match(ai, /repairCreativeFields\(base, parseCreativeRewrite\(String\(raw\)\), facts, pendingFields, exigeRoteiro \? \["script" as any\] : \[\]\)/);
+  assert.match(ai, /repairCreativeFields\(current, soPedidos, facts, campos, campos\.includes\("script" as any\) && roteiroFaltando\(current\)/);
+});

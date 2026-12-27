@@ -33,7 +33,7 @@ import { chamarCloudflareWorkersAI, cloudflareWorkersAIConfigurado } from "./ai-
 import { ctasSemPromessaNaoConfirmada, REGRA_OFERTA_PARA_PROMPT } from "./campaignOfferGuard";
 import { buildCampaignFacts, formatCampaignFactsForPrompt, validateCampaignFactIntegrity, resolveIsRealEstate, type CampaignFacts } from "./campaignFactGuard";
 import { alinharObjetivosAninhados, formatoDeMidiaParaAuditoria } from "./campaignRuleRetrieval";
-import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, creativeTextIssues, repararRoteiros, gravarMidiaDosCards, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
+import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, creativeTextIssues, repararRoteiros, gravarMidiaDosCards, roteiroFaltando, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
 import { completeGeminiText } from "./geminiResponse";
 import { buildOperationalLessonsContext } from "./systemMemory";
 import { evaluateCampaignQualityGates } from "../shared/campaignQualityGate";
@@ -9805,7 +9805,7 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
             if (recusa) { travados.push(`${c}:${recusa}`); continue; }
             soPedidos[c] = bruto[c];
           }
-          const r = repairCreativeFields(current, soPedidos, facts, campos);
+          const r = repairCreativeFields(current, soPedidos, facts, campos, campos.includes("script" as any) && roteiroFaltando(current) ? ["script" as any] : []);
           aceitos = r.accepted; rejeitados = r.rejected;
           if (r.accepted.length) {
             current = r.candidate;
@@ -9858,6 +9858,8 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
       // de erro — sem isso, não dava pra saber SE era JSON malformado,
       // resposta vazia, ou outra coisa, da próxima vez que acontecer.
       try {
+        // Card de video sem roteiro: o script deixa de ser "so se o atual tiver" e passa a ser obrigatorio.
+        const exigeRoteiro = roteiroFaltando(current);
         const rewritePrompt =
           `Melhore este criativo de anúncio Meta Ads seguindo EXATAMENTE as recomendações.\n` +
           `RECOMENDAÇÕES: ${recs}\n\n` +
@@ -9874,15 +9876,20 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
           `- hook: de 1 a 200 caracteres; cta: de 1 a 80 caracteres\n` +
           `- pain: máx 160 caracteres — mire em até 140 pra ter folga (conte antes de responder). A dor/desejo específico que este criativo endereça. Mesma regra dos outros campos: nunca invente urgência, escassez ou exclusividade não confirmada aqui também.\n` +
           `- solution: máx 220 caracteres — mire em até 190 pra ter folga (conte antes de responder). A solução que o produto/serviço oferece pra essa dor. Mesma regra: nunca invente urgência, escassez ou exclusividade não confirmada.\n` +
-          `- script: SÓ se o criativo atual já tiver esse campo (roteiro de vídeo) — máx 900 caracteres, mire em até 780 pra ter folga. Mesma regra: nunca invente urgência, escassez ou exclusividade não confirmada aqui também.\n` +
+          (exigeRoteiro
+            ? `- script: OBRIGATÓRIO. Este é um anúncio de vídeo e o roteiro está vazio. Escreva as cenas, a narração e o CTA — máx 900 caracteres, mire em até 780 pra ter folga.`
+            : `- script: SÓ se o criativo atual já tiver esse campo (roteiro de vídeo) — máx 900 caracteres, mire em até 780 pra ter folga.`) +
+          ` Mesma regra: nunca invente urgência, escassez ou exclusividade não confirmada aqui também.\n` +
           `- Mantenha o mesmo produto/oferta, apenas melhore a execução\n` +
           `- NUNCA invente números de vagas, unidades, contagens ou prazos específicos (ex: "apenas 50 vagas", "somente até sexta-feira", "últimas 48 horas") que não foram fornecidos pelo cliente. Se a recomendação pedir mais urgência, use gatilhos legítimos SEM dados numéricos inventados (benefício concreto, especificidade real da oferta, clareza do próximo passo) — jamais fabrique escassez ou prazo.\n` +
-          `Retorne APENAS um objeto JSON com headline, description, copy, hook, cta, pain e solution (mais script SE o criativo atual tiver esse campo): todos strings nao vazias. Nenhum outro campo, sem markdown.`;
+          (exigeRoteiro
+            ? `Retorne APENAS um objeto JSON com headline, description, copy, hook, cta, pain, solution e script: todos strings nao vazias. Nenhum outro campo, sem markdown.`
+            : `Retorne APENAS um objeto JSON com headline, description, copy, hook, cta, pain e solution (mais script SE o criativo atual tiver esse campo): todos strings nao vazias. Nenhum outro campo, sem markdown.`);
         // Dois provedores, mesma base, mesma validacao; vence o melhor por
         // criterio deterministico. Ver docs/specs/2026-11-14-reescrita-multi-provedor.md.
         const base = current;
         const montar = (provedor: string, raw: string): CandidatoReescrita => {
-          const r = repairCreativeFields(base, parseCreativeRewrite(String(raw)), facts, pendingFields);
+          const r = repairCreativeFields(base, parseCreativeRewrite(String(raw)), facts, pendingFields, exigeRoteiro ? ["script" as any] : []);
           return { provedor, ...r };
         };
         const groqAbort = new AbortController();

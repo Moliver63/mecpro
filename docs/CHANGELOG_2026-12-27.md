@@ -72,3 +72,17 @@ Fact Guard, quality gate, checagem de placeholder e confirmação de publicaçã
 - `gravarMidiaDosCards` grava `mediaType` em todo card na entrada de `enrichCreativesWithScoresAndImages`; `midiaDoCard` decide (card vence; senao o formato pedido; "mixed" e Stories sozinho nao decidem). O chamador principal passa `mediaFormat`.
 - Testes em `creativeRewriteGuard.test.ts` (30 passam): card sem formato com campanha pedida como video dispara a regra e repara so aquele card; Stories estatico nao e barrado; o gerador chama a gravacao antes do reparo (mutacao verificada).
 
+## Goldfish (P0-1 a P0-4, dono, midia): 0 BLOQUEANTE, 6 RISCO, 8 OPCIONAL
+
+Corrigidos depois da revisao:
+- **Reparo de roteiro** (RISCO): o prompt de reescrita dizia "script SO se o criativo atual ja tiver" e `repairCreativeFields` ignorava `script` nulo sem rejeitar. No caso exato do reparo (script nulo) ele podia falhar nas duas tentativas. Agora, card de video sem roteiro torna `script` OBRIGATORIO no prompt e na validacao (`obrigatorios`).
+- **Polling** (ver commit seguinte): os endpoints de polling liam `payload.sub`, que nenhum JWT emitido tem.
+
+Pendentes (decisao do Michel ou fora do escopo):
+- DECISAO DO MICHEL: no modo upload (fotos reais), se a IA rotular um card como "Reels"/"Video", hoje ele passa a exigir roteiro e, se o reparo falhar, a campanha cai com CREATIVE_REPAIR_REQUIRED por um card que e foto. Opcoes: nao exigir roteiro em card que usa foto real; ou exigir e deixar como esta.
+- `REPAROS_DE_ROTEIRO_MAX` limita so o laco externo; cada tentativa chama `improveCreativeIfWeak` (ate 2 rodadas x 2 provedores). Pior caso com 10 cards de video sem roteiro passa de 100 chamadas de IA. Sem laco infinito. Sugestao: limite global por campanha.
+- E-mail de aviso da primeira senha manda "troque a senha em Configuracoes", mas Configuracoes nao deixa trocar sem a senha atual: o caminho real e "Esqueci a senha", e definir a senha nao derruba sessoes existentes. Ajustar o texto e invalidar sessoes e decisao do Michel.
+- Meta: erro de banco no legado vira "Nao conectada"; token revogado pela Meta com validade nula segue "Conectado" (nada valida o token na Meta).
+- `set_client_profile` do MCP nao captura `ErroDePerfil` (mensagem ja amigavel, sai como erro cru do handler).
+- `lojaDeDono` e gancho de teste em codigo de producao; hoje inalcancavel de fora (contexto so de `createContext`). Opcional: restringir a NODE_ENV=test.
+
