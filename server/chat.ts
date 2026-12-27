@@ -1,3 +1,4 @@
+import { extrairBriefingDeTextoLivre } from "./chatFreeText";
 import { anotarTentativaDeProvedor } from "./aiProviderStatus";
 import { resolverNomeDaEmpresa, PERGUNTA_NOME_DA_EMPRESA } from "./chatProfileName";
 import crypto from "node:crypto";
@@ -2116,8 +2117,14 @@ async function tentarComDeepSeek(mensagens: MensagemChat[], userId: number, atta
 /* ---------------- Provedor 4: resposta local (sem IA) ---------------- */
 
 function responderLocal(text = "", mensagens: MensagemChat[] = [], falhas: FalhaDaIA[] = []): RespostaChat {
+  // Sem IA: le o que for inequivoco do texto livre (orcamento, dias, regiao, plataforma, objetivo)
+  // e grava no briefing da conversa; so afirma "registrei" depois de gravar de fato.
+  const store = briefingContext.getStore();
+  const registro = extrairBriefingDeTextoLivre(text);
+  if (store && Object.keys(registro.patch).length) store.briefing = mergeChatBriefing(store.briefing || {}, registro.patch);
+  else if (!store) { registro.registrados.length = 0; registro.patch = {}; }
   return {
-    resposta: localConversationReply(text, briefingContext.getStore()?.briefing || {}, { mensagens, falhas }),
+    resposta: localConversationReply(text, store?.briefing || {}, { mensagens, falhas, registro }),
     campanha: null,
     modo: "local",
   };
