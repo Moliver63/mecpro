@@ -66,11 +66,21 @@ export async function registerUser(email: string, password: string, name: string
   const r = await db.insert(users).values({ email, name, passwordHash, loginMethod: "email" }).returning({ id: users.id });
   return getUserById(r[0].id);
 }
+/**
+ * Mensagem unica para qualquer falha de login por senha (e-mail inexistente, conta sem senha, senha errada).
+ * Quem digita o e-mail ainda nao provou ser o dono, entao a mensagem nao pode confirmar que a conta existe
+ * nem dizer como ela entra. Ela so lembra que existe o login social para quem costuma usa-lo.
+ * DECISAO DO MICHEL: texto exato desta mensagem (hoje: generico, sem revelar se o e-mail existe).
+ */
+export const MENSAGEM_LOGIN_INVALIDO =
+  "E-mail ou senha incorretos. Se você costuma entrar com o Google, use o botão Entrar com Google.";
+// Hash descartavel para gastar o mesmo tempo de bcrypt quando nao ha conta ou senha cadastrada.
+const HASH_DE_EQUALIZACAO = "$2b$10$XWLM/yBFY942CQr8VuAv9utlx5hQFPalT4RAt6IXP4n6OsAtLgaRS";
 export async function loginUser(email: string, password: string) {
   const user = await getUserByEmail(email);
-  if (!user || !user.passwordHash) throw new Error("Credenciais inválidas");
-  const valid = await bcrypt.compare(password, user.passwordHash);
-  if (!valid) throw new Error("Credenciais inválidas");
+  const hash = user?.passwordHash || HASH_DE_EQUALIZACAO;
+  const valid = await bcrypt.compare(password, hash).catch(() => false);
+  if (!user || !user.passwordHash || !valid) throw new Error(MENSAGEM_LOGIN_INVALIDO);
   return user;
 }
 /** B04 FIX: Altera a senha do usuário após verificar a senha atual */
