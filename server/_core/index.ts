@@ -198,6 +198,30 @@ const app = express();
 // ── MECPro Public REST API v1 ──────────────────────────────────────────────
 app.use('/api/v1', publicApiRouter);
 
+// GET /api/campaigns/generation-status — estado real da geracao (gerando | concluida | erro) por projeto.
+// Usado pelo cliente depois de um timeout; so devolve codigo fechado e mensagem fixa.
+app.get('/api/campaigns/generation-status', async (req: any, res: any) => {
+  try {
+    const token = req.cookies?.token || (req.headers.authorization || "").replace("Bearer ", "").trim();
+    if (!token) return res.json(null);
+    const { jwtVerify } = await import('jose');
+    const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
+    const { payload } = await jwtVerify(token, secret).catch(() => ({ payload: null }));
+    if (!payload?.sub) return res.json(null);
+    const userId = parseInt(String(payload.sub));
+    const projectId = parseInt(req.query.projectId as string);
+    const desde = parseInt(req.query.after as string) || 0;
+    if (!projectId) return res.json(null);
+    // Dono do projeto: so le o estado de projeto proprio.
+    const pool = await getPool();
+    if (!pool) return res.json(null);
+    const dono = await pool.query(`SELECT 1 FROM projects WHERE id = $1 AND "userId" = $2 LIMIT 1`, [projectId, userId]);
+    if (!dono.rows.length) return res.json(null);
+    const { lerGeracao } = await import('../generationStatus');
+    res.json(lerGeracao(userId, projectId, desde));
+  } catch { res.json(null); }
+});
+
 // GET /api/campaigns/latest — verifica se campanha foi criada recentemente (polling pós-timeout)
 app.get('/api/campaigns/latest', async (req: any, res: any) => {
   try {

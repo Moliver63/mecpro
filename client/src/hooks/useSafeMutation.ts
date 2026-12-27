@@ -15,6 +15,8 @@ type Options<TOutput> = {
   invalidateKeys?: (() => void)[];   // array de refetch() functions do tRPC/React Query
   successMessage?: string;
   errorMessage?:   string;
+  /** true: o chamador mostra o proprio toast de erro em onError (evita mensagem crua duplicada). */
+  silenciarToastDeErro?: boolean;
   // v2: retry, timeout, optimistic (futuro)
 };
 
@@ -77,7 +79,7 @@ export function useSafeMutation<TInput = any, TOutput = any>(
         // Não exibe toast para erros de timeout (tratados externamente)
         const isTimeout = msg.includes("TIMEOUT") || msg.includes("demorou")
           || msg.includes("Failed to fetch") || msg.includes("transform response");
-        if (!isTimeout) {
+        if (!isTimeout && !options?.silenciarToastDeErro) {
           toast.error(msg, { duration: 6000 });
         }
         options?.onError?.(error);

@@ -3586,7 +3586,26 @@ const campaignsRouter = router({
         })), 55000)  // 55s: cobre Gemini timeout (25s) + Groq fallback (10s) + imagens (20s)
       );
 
-      return Promise.race([campaignPromise, timeoutPromise]);
+      // Estado real da geracao: o cliente consulta apos timeout (generationStatus).
+      // A geracao continua no servidor mesmo quando a requisicao estoura o tempo.
+      const { iniciarGeracao, concluirGeracao, falharGeracao } = await import("../generationStatus");
+      const { classificarErroDeGeracao, MENSAGEM_DE_ERRO_DE_GERACAO } = await import("../../shared/generationErrors");
+      const iniciadoEm = iniciarGeracao(ctx.user.id, input.projectId);
+      const acompanhada = campaignPromise.then(
+        (c: any) => { if (c?.id) concluirGeracao(ctx.user.id, input.projectId, iniciadoEm, Number(c.id)); return c; },
+        (e: any) => { falharGeracao(ctx.user.id, input.projectId, iniciadoEm, e); throw e; },
+      );
+      acompanhada.catch(() => {}); // evita unhandled rejection se a corrida ja foi decidida pelo timeout
+
+      try {
+        return await Promise.race([acompanhada, timeoutPromise]);
+      } catch (e: any) {
+        if (e instanceof TRPCError) throw e; // timeout/limites ja tem mensagem propria
+        const codigo = classificarErroDeGeracao(e);
+        // Mensagem fixa em portugues; o texto cru do modelo fica so no log.
+        log.warn("ai", "Geração de campanha falhou", { projectId: input.projectId, codigo, erro: String(e?.message || "").slice(0, 300) });
+        throw new TRPCError({ code: codigo === "IA_INDISPONIVEL" ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: MENSAGEM_DE_ERRO_DE_GERACAO[codigo] });
+      }
     }),
 
   // ── Sincroniza métricas reais do Meta para campanhas publicadas ─────────────

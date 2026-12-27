@@ -9,6 +9,7 @@ import { usePlanLimit } from "@/hooks/usePlanLimit";
 import IntelligenceRecommendation from "@/components/IntelligenceRecommendation";
 import CreativeDistributionPanel from "@/components/CreativeDistributionPanel";
 import { evaluateCampaignBriefingReadiness } from "~shared/campaignBriefingReadiness";
+import { classificarErroDeGeracao, ehErroDeDemora, MENSAGEM_DE_ERRO_DE_GERACAO } from "~shared/generationErrors";
 
 // Objetivos alinhados com o Gerenciador de Anúncios da Meta
 // Padrão: "leads" — melhor para geração de contatos e WhatsApp
@@ -108,6 +109,9 @@ export default function CampaignBuilder() {
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagDismissed, setDiagDismissed] = useState(false);
 
+  // "demora" = pode ter continuado no servidor (consulta o estado); "definitivo" = falhou, nao consulta.
+  const erroDaGeracaoRef = useRef<"demora" | "definitivo" | null>(null);
+
   // useSafeMutation — controla loading, redirect e unmount de forma segura
   const { execute: executeGenerate, loading: generating } = useSafeMutation(
     (input: any) => generateMutation.mutateAsync(input),
@@ -118,12 +122,17 @@ export default function CampaignBuilder() {
       successMessage:  "◎ Campanha gerada com sucesso!",
       onError:         (e: any) => {
         const msg = e?.message || "";
-        const isTimeout = msg.includes("TIMEOUT") || msg.includes("demorou")
-          || msg.includes("Failed to fetch") || msg.includes("transform response");
-        if (isTimeout) {
-          toast.warning("⏱ A geração está demorando. Aguarde 10 segundos e verifique em 'Campanhas'.", { duration: 10000 });
+        if (ehErroDeDemora(msg)) {
+          erroDaGeracaoRef.current = "demora";
+          toast.warning("⏱ A geração está demorando. Vamos continuar verificando automaticamente.", { duration: 10000 });
+        } else {
+          // Erro definitivo do servidor: mensagem fixa em portugues, sem polling.
+          erroDaGeracaoRef.current = "definitivo";
+          toast.error(MENSAGEM_DE_ERRO_DE_GERACAO[classificarErroDeGeracao(e)], { duration: 12000 });
         }
       },
+      errorMessage:    undefined,
+      silenciarToastDeErro: true,
     }
   );
 
@@ -269,29 +278,43 @@ export default function CampaignBuilder() {
     }
   }
 
-  // Polling: verifica se campanha foi criada após timeout
-  async function pollForCampaign(afterTs: number, retries = 12): Promise<boolean> {
-    // 12 tentativas × 5s = 60s de polling
-    // Cobre: Gemini timeout (25s) + Groq fallback (10s) + imagens (20s) + margem
+  // Depois de um timeout a geracao continua no servidor. Consulta o ESTADO REAL
+  // (gerando | concluida | erro) e so cai em "existe campanha nova?" quando o
+  // servidor nao tem registro (reinicio, outra instancia).
+  // Retorno: "concluida" (redirect feito) | "erro" (mensagem ja exibida) | "sem_resposta".
+  async function pollForGeneration(afterTs: number, retries = 12): Promise<"concluida" | "erro" | "sem_resposta"> {
+    // 12 tentativas × 3-5s = ~54s
     for (let i = 0; i < retries; i++) {
-      const waitMs = i < 4 ? 3000 : 5000; // primeiras 4 rápidas (3s), depois 5s
+      const waitMs = i < 4 ? 3000 : 5000;
       await new Promise(r => setTimeout(r, waitMs));
       try {
-        const res = await fetch(`/api/campaigns/latest?projectId=${projectId}&after=${afterTs}`, {
-          credentials: "include",
-        });
+        const st = await fetch(`/api/campaigns/generation-status?projectId=${projectId}&after=${afterTs}`, { credentials: "include" });
+        const estado = st.ok ? await st.json() : null;
+        if (estado?.estado === "erro") {
+          toast.error(estado.mensagem || MENSAGEM_DE_ERRO_DE_GERACAO.DESCONHECIDO, { duration: 12000 });
+          return "erro";
+        }
+        if (estado?.estado === "concluida" && estado.campaignId) {
+          toast.success("◎ Campanha gerada com sucesso!", { duration: 5000 });
+          refetch();
+          setLocation(`/projects/${projectId}/campaign/result/${estado.campaignId}`);
+          return "concluida";
+        }
+        if (estado?.estado === "gerando") continue;
+        // Sem registro no servidor: fallback pela existencia de campanha nova.
+        const res = await fetch(`/api/campaigns/latest?projectId=${projectId}&after=${afterTs}`, { credentials: "include" });
         if (res.ok) {
           const data = await res.json();
           if (data?.id) {
             toast.success("◎ Campanha gerada com sucesso!", { duration: 5000 });
             refetch();
             setLocation(`/projects/${projectId}/campaign/result/${data.id}`);
-            return true;
+            return "concluida";
           }
         }
       } catch { /* continua tentando */ }
     }
-    return false;
+    return "sem_resposta";
   }
 
   async function handleGenerate() {
@@ -304,6 +327,7 @@ export default function CampaignBuilder() {
     }
 
     const startTs = Date.now();
+    erroDaGeracaoRef.current = null;
     const result = await executeGenerate({
       projectId,
       ...form,
@@ -323,17 +347,15 @@ export default function CampaignBuilder() {
       ].filter(Boolean).join(". "),
     });
 
-    // Se retornou null = timeout/erro — campanha pode estar sendo criada via Groq
-    if (!result) {
-      // Mostra progresso — Groq fallback pode levar até 60s
+    // null = a mutation falhou. Erro definitivo do servidor: a mensagem ja foi
+    // mostrada e NAO se faz polling. So demora/queda de rede consulta o estado.
+    if (!result && erroDaGeracaoRef.current !== "definitivo") {
       toast.loading("⏳ IA ainda processando... verificando automaticamente", { id: "poll-toast" });
-      const found = await pollForCampaign(startTs);
+      const desfecho = await pollForGeneration(startTs);
       toast.dismiss("poll-toast");
-      if (found) {
-        // redirect já foi feito dentro do pollForCampaign
-      } else {
+      if (desfecho === "sem_resposta") {
         toast.warning(
-          "⚠️ Não encontramos sua campanha. Clique em 'Campanhas geradas' ao lado — ela pode ter sido criada.",
+          "⚠️ Ainda não recebemos o resultado da geração. Confira 'Campanhas geradas' ao lado; se não aparecer, gere de novo.",
           { duration: 12000 }
         );
         refetch(); // atualiza a sidebar de campanhas
