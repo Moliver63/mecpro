@@ -6,6 +6,7 @@ import { calcCampaignScore } from "@/lib/campaignScore";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
 import IntegracoesDoProjeto from "@/components/IntegracoesDoProjeto";
+import { nomeDaEmpresaValido } from "~shared/profileValidation";
 
 const MODULES = [
   { key: "client",      num: 1, title: "Perfil do Cliente",       icon: "👤", desc: "Dados estratégicos do cliente",      path: "client" },
@@ -45,7 +46,7 @@ export default function ProjectDetail() {
   const campaignScore = latestCampaign ? calcCampaignScore(latestCampaign, clientProfile) : null;
 
   const progress = [
-    !!profile,                          // M1: Perfil do cliente
+    !!profile && !!nomeDaEmpresaValido((profile as any).companyName), // M1: Perfil completo (nome da empresa obrigatório)
     (competitors as any[]).length > 0,  // M2: Concorrentes analisados
     hasMarket,                          // M3: Mercado analisado
     hasCampaign,                        // M4: Campanha gerada

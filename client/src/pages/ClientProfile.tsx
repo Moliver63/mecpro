@@ -5,6 +5,7 @@ import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
 import WhatsAppField from "@/components/WhatsAppField";
 import { PENDENCY_GUIDES } from "~shared/pendencyQuestions";
+import { nomeDaEmpresaValido, MENSAGEM_NOME_DA_EMPRESA } from "~shared/profileValidation";
 
 const OBJECTIVES = [
   { value: "leads",      label: "Captação de leads" },
@@ -262,6 +263,7 @@ export default function ClientProfile() {
   );
 
   const [saved, setSaved]         = useState(false);
+  const [erroNome, setErroNome]   = useState("");
   const [form, setForm]           = useState<Record<string, any>>({});
   const [cnpjInput, setCnpjInput] = useState("");
   const [docType, setDocType]     = useState<"cnpj" | "cpf">("cnpj");
@@ -333,8 +335,14 @@ export default function ClientProfile() {
   }
 
   function handleSubmit() {
-    if (!form.companyName || !form.niche || !form.productService) {
-      alert("Preencha os campos obrigatórios: Empresa, Nicho e Produto/Serviço.");
+    if (!nomeDaEmpresaValido(form.companyName)) {
+      setErroNome(MENSAGEM_NOME_DA_EMPRESA);
+      document.getElementById("campo-nome-da-empresa")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    setErroNome("");
+    if (!form.niche || !form.productService) {
+      alert("Preencha os campos obrigatórios: Nicho e Produto/Serviço.");
       return;
     }
     // Converte null → undefined para campos string (Zod .nullish() aceita ambos)
@@ -442,8 +450,11 @@ export default function ClientProfile() {
         <div>
           <div style={{ background: "white", border: "1px solid var(--border)", borderRadius: 16, padding: 24, marginBottom: 16 }}>
             <p style={{ fontSize: 14, fontWeight: 800, color: "var(--navy)", marginBottom: 18, fontFamily: "var(--font-display)" }}>🏢 Empresa</p>
-            <Field label="Nome da empresa" required placeholder="Ex: TechSolutions Ltda"
-              value={form.companyName ?? ""} onChange={v => set("companyName", v)} />
+            <div id="campo-nome-da-empresa">
+              <Field label="Nome da empresa" required placeholder="Ex: TechSolutions Ltda"
+                value={form.companyName ?? ""} onChange={v => { set("companyName", v); if (erroNome) setErroNome(""); }} />
+              {erroNome && <p role="alert" style={{ fontSize: 12, color: "#dc2626", margin: "-12px 0 16px" }}>{erroNome}</p>}
+            </div>
             <Field label="Nicho de mercado" required placeholder="Ex: SaaS para PMEs, e-commerce de moda"
               value={form.niche ?? ""} onChange={v => set("niche", v)} />
             <Field label="Site" placeholder="https://..."

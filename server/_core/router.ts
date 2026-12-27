@@ -39,6 +39,15 @@ import { SignJWT } from "jose";
 import { validateCode, type ValidatedCode } from "./pixBoletoValidator";
 import { ENV } from "./env";
 import { SENHA_MIN } from "../passwordSetup";
+import { ErroDePerfil, nomeDaEmpresaValido, MENSAGEM_NOME_DA_EMPRESA, MENSAGEM_PERFIL_PARA_GERAR } from "../../shared/profileValidation";
+
+/** Erro de perfil vira mensagem amigavel (BAD_REQUEST), nunca erro de banco cru. */
+async function comPerfilAmigavel<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); } catch (e) {
+    if (e instanceof ErroDePerfil) throw new TRPCError({ code: "BAD_REQUEST", message: e.message });
+    throw e;
+  }
+}
 import { executarConsulta, consultarProcessoPorCNJ } from "../consultaService";
 import { adminIntelligenceRouter } from "./adminIntelligenceRouter";
 import { siteAnalyticsRouter } from "./siteAnalyticsRouter";
@@ -1111,7 +1120,7 @@ const clientProfileRouter = router({
   get: protectedProcedure.input(z.object({ projectId: z.number() })).query(({ input }) => db.getClientProfileByProjectId(input.projectId)),
   upsert: protectedProcedure
     .input(z.object({
-      projectId: z.number(), companyName: z.string(), niche: z.string(), productService: z.string(),
+      projectId: z.number(), companyName: z.string().trim().min(2, MENSAGEM_NOME_DA_EMPRESA), niche: z.string(), productService: z.string(),
       targetAudience: z.string().optional(), mainPain: z.string().optional(), desiredTransformation: z.string().optional(),
       uniqueValueProposition: z.string().optional(), mainObjections: z.string().optional(),
       campaignObjective: z.enum(["leads", "sales", "branding", "traffic", "engagement"]).optional(),
@@ -1142,7 +1151,7 @@ const clientProfileRouter = router({
         if (/^[a-z0-9][a-z0-9._-]*\.[a-z]{2,}(\/.*)?$/.test(lower)) return `https://${lower}`;
         return raw;
       })();
-      const saved = await db.upsertClientProfile({ ...input, websiteUrl } as any);
+      const saved = await comPerfilAmigavel(() => db.upsertClientProfile({ ...input, websiteUrl } as any));
 
       // Gera personas automaticamente em background (não bloqueia resposta)
       if (input.targetAudience && input.targetAudience.length > 10 && !input.personas) {
@@ -1407,12 +1416,12 @@ Responda SOMENTE em JSON:
       if (!p.desiredTransformation  && result.desiredTransformation)   updates.desiredTransformation  = result.desiredTransformation;
       if (!p.targetAudience         && result.targetAudience)          updates.targetAudience         = result.targetAudience;
 
-      const updated = await db.upsertClientProfile({
+      const updated = await comPerfilAmigavel(() => db.upsertClientProfile({
         ...p, ...updates,
         companyName: p.companyName || "",
         niche:       p.niche       || "",
         productService: p.productService || "",
-      });
+      }));
 
       log.info("clientProfile", "autoFill done", {
         projectId: input.projectId,
@@ -3559,6 +3568,10 @@ const campaignsRouter = router({
       if (!check.allowed) throw new TRPCError({ code: "FORBIDDEN", message: check.reason });
 
       const clientProfile = await db.getClientProfile(input.projectId);
+      // Revalida antes de gerar: sem nome da empresa no Perfil nao ha geracao (e nunca erro de banco cru).
+      if (!nomeDaEmpresaValido((clientProfile as any)?.companyName)) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: MENSAGEM_PERFIL_PARA_GERAR });
+      }
       const readiness = evaluateCampaignBriefingReadiness(input, clientProfile);
       if (readiness.status === "blocked") {
         throw new TRPCError({
@@ -3661,6 +3674,9 @@ const campaignsRouter = router({
         if (codigo === "TIMEOUT") codigo = "DESCONHECIDO";
         // Mensagem fixa em portugues; o texto cru do modelo fica so no log.
         log.warn("ai", "Geração de campanha falhou", { projectId: input.projectId, codigo, erro: String(e?.message || "").slice(0, 300) });
+        // Erro de not-null do perfil escapou de algum caminho: diz o campo, nunca o erro do banco.
+        const doPerfil = e instanceof ErroDePerfil ? e.message : (await import("../../shared/profileValidation")).traduzirErroDeBancoDoPerfil(e);
+        if (doPerfil) throw new TRPCError({ code: "PRECONDITION_FAILED", message: doPerfil });
         throw new TRPCError({ code: codigo === "IA_INDISPONIVEL" ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: MENSAGEM_DE_ERRO_DE_GERACAO[codigo] });
       }
     }),

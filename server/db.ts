@@ -1,4 +1,5 @@
 import { drizzle } from "drizzle-orm/node-postgres";
+import { nomeParaGravar, traduzirErroDeBancoDoPerfil, ErroDePerfil } from "../shared/profileValidation";
 import { Pool } from "pg";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import {
@@ -209,10 +210,20 @@ export async function getClientProfileByProjectId(projectId: number) {
 export async function upsertClientProfile(data: InsertClientProfile) {
   const db = await getDb(); if (!db) throw new Error("DB unavailable");
   const existing = await getClientProfileByProjectId(data.projectId);
-  if (existing) {
-    await db.update(clientProfiles).set({ ...data, updatedAt: new Date() }).where(eq(clientProfiles.projectId, data.projectId));
-  } else {
-    await db.insert(clientProfiles).values(data);
+  // Nome da empresa obrigatorio em todo caminho (UI, chat, MCP): nunca chega nulo ao banco (P0-3).
+  const nome = nomeParaGravar(data as any, existing as any);
+  const dados = nome === undefined ? { ...data } : { ...data, companyName: nome };
+  if (nome === undefined) delete (dados as any).companyName;
+  try {
+    if (existing) {
+      await db.update(clientProfiles).set({ ...dados, updatedAt: new Date() }).where(eq(clientProfiles.projectId, data.projectId));
+    } else {
+      await db.insert(clientProfiles).values(dados as InsertClientProfile);
+    }
+  } catch (e) {
+    const amigavel = traduzirErroDeBancoDoPerfil(e);
+    if (amigavel) throw new ErroDePerfil("banco", amigavel);
+    throw e;
   }
   return getClientProfileByProjectId(data.projectId);
 }
