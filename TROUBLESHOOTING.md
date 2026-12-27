@@ -1087,3 +1087,16 @@ orçamento das outras que dividiam o mesmo recurso.
 ### 🧪 Validação
 `set_google_budget` numa campanha com orçamento exclusivo grava o valor. Numa campanha cujo
 orçamento serve outras, a chamada falha nomeando as campanhas e nada é alterado.
+
+
+---
+
+## 27/12/2026 — Correções do teste (branch correcao-teste-27dez)
+
+- **Roteiro nulo travava a reescrita de criativo.** Causa: a IA devolve `script: null` quando não há roteiro e o guard tratava null como campo vazio. Correção: campos opcionais nulos contam como ausentes (`CAMPOS_OPCIONAIS_NULL_OK`); obrigatórios continuam barrando. Teste: creativeRewriteGuard.test.ts.
+- **Perfil criado pelo chat sem nome da empresa.** Causa: `companyName` não era preenchido. Correção: `server/chatProfileName.ts` usa o nome do projeto; sem nome, pergunta.
+- **Status "Ativo" fixo na IA, Stripe e Resend.** Correção: estado real por `servicos.saude`.
+- **Geração que some sem erro.** Causa: erro cru do provedor virava timeout e o polling seguia por minutos. Correção: `shared/generationErrors.ts` e `server/generationStatus.ts`.
+- **Assistente reperguntando sem IA.** Correção: `server/chatFreeText.ts` extrai do texto livre.
+- **"Autorização não encontrada" ao abrir o projeto.** Causa: URL com `?conexao=` de tentativa antiga ou de outra sessão. Correção: `connections.pendentes` devolve `obsoleta`; o painel limpa a URL sem toast de erro.
+- **Login de conta sem senha dizia "Credenciais inválidas" e podia denunciar o e-mail pelo tempo.** Correção: mensagem única e bcrypt sempre executado.
