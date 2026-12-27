@@ -111,3 +111,55 @@ test("producao: migracao e aditiva, middleware roda logo apos o cookie-parser e 
   assert.match(rt, /encerrarOutrasSessoes: async \(\) =>/);
   assert.match(rt, /cortesDeSessao\.encerrarOutrasSessoes\(uid, corteS\)/);
 });
+
+// ── Tokens OAuth/MCP e chaves de API ────────────────────────────────────────
+test("definir a senha revoga os tokens OAuth/MCP do usuario e NAO mexe nas chaves de API", async () => {
+  const chamadas: string[] = [];
+  let info: any = null;
+  const r = await definirSenhaInicial(semSenha, "senha-nova-123", agoraS - 60, {
+    gerarHash: async () => "h", gravar: async () => true, agora: () => AGORA,
+    enviarEmail: async (_p, _q, i) => { info = i; },
+    encerrarOutrasSessoes: async () => true,
+    revogarTokensOAuth: async () => { chamadas.push("oauth"); return 3; },
+    contarChavesAtivas: async () => { chamadas.push("contar"); return 2; },
+  });
+  assert.deepEqual(chamadas, ["oauth", "contar"], "so revoga OAuth e conta chaves; nada de desativar chave");
+  assert.equal(r.tokensOAuthRevogados, 3);
+  assert.deepEqual(info, { sessoesEncerradas: true, tokensOAuthRevogados: 3, chavesAtivas: 2 });
+});
+
+test("falha ao revogar OAuth: senha segue definida e o e-mail nao afirma que desconectou", async () => {
+  let info: any = null;
+  const r = await definirSenhaInicial(semSenha, "senha-nova-123", agoraS - 60, {
+    gerarHash: async () => "h", gravar: async () => true, agora: () => AGORA, registrar: () => {},
+    enviarEmail: async (_p, _q, i) => { info = i; },
+    revogarTokensOAuth: async () => { throw new Error("banco fora"); },
+  });
+  assert.equal(r.tokensOAuthRevogados, null);
+  assert.equal(info.tokensOAuthRevogados, null);
+  assert.doesNotMatch(htmlAvisoSenhaDefinida("Dono", "x", info), /OAuth\/MCP/);
+});
+
+test("e-mail mostra quantas chaves ativas ha e onde revogar (Configuracoes > API)", () => {
+  const dois = htmlAvisoSenhaDefinida("Dono", "x", { sessoesEncerradas: true, tokensOAuthRevogados: 1, chavesAtivas: 2 });
+  assert.match(dois, /2 chaves de API ativas/);
+  assert.match(dois, /Configurações &gt; aba API/);
+  assert.match(dois, /continuam funcionando/);
+  assert.match(dois, /desconectamos os acessos por OAuth\/MCP/);
+  assert.match(htmlAvisoSenhaDefinida("Dono", "x", { sessoesEncerradas: true, chavesAtivas: 1 }), /1 chave de API ativa\./);
+  const zero = htmlAvisoSenhaDefinida("Dono", "x", { sessoesEncerradas: true, chavesAtivas: 0 });
+  assert.match(zero, /não tem chaves de API ativas/);
+  assert.doesNotMatch(zero, /aba API/);
+  assert.doesNotMatch(htmlAvisoSenhaDefinida("Dono", "x", { sessoesEncerradas: true, chavesAtivas: null }), /Chaves de API/);
+  // a aba existe na tela
+  assert.match(readFileSync(new URL("../../client/src/pages/Settings.tsx", import.meta.url), "utf8"), /const TABS = \[[^\]]*"API"/);
+});
+
+test("producao: a rota revoga so oauth_tokens e conta api_keys sem UPDATE nelas", () => {
+  const rt = readFileSync(new URL("../_core/router.ts", import.meta.url), "utf8");
+  const i = rt.indexOf("revogarTokensOAuth: async");
+  const trecho = rt.slice(i, i + 700);
+  assert.match(trecho, /UPDATE oauth_tokens SET revoked = true WHERE "userId" = \$1/);
+  assert.match(trecho, /SELECT COUNT\(\*\)::int AS n FROM api_keys/);
+  assert.doesNotMatch(trecho, /UPDATE api_keys|DELETE FROM api_keys/);
+});

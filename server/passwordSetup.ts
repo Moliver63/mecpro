@@ -45,14 +45,20 @@ export function dataHoraBR(d: Date): string {
   return `${p.day}/${p.month}/${p.year} às ${p.hour}:${p.minute}`;
 }
 
+export interface InfoAvisoSenha { sessoesEncerradas: boolean; tokensOAuthRevogados: number | null; chavesAtivas: number | null }
+
 export class ErroDefinirSenha extends Error {}
 
 export interface DepsDefinirSenha {
   gravar: (hash: string) => Promise<boolean>; // false se a conta ganhou senha no meio
   gerarHash: (senha: string) => Promise<string>;
-  enviarEmail: (para: { email: string; nome: string }, quando: Date, info: { sessoesEncerradas: boolean }) => Promise<unknown>;
+  enviarEmail: (para: { email: string; nome: string }, quando: Date, info: InfoAvisoSenha) => Promise<unknown>;
   /** Encerra as outras sessoes do usuario e reemite a atual. Devolve true se encerrou. Falha -> false (senha segue definida). */
   encerrarOutrasSessoes?: () => Promise<boolean>;
+  /** Revoga os tokens OAuth/MCP do usuario. Devolve quantos revogou; lancar = falha (senha segue definida). */
+  revogarTokensOAuth?: () => Promise<number>;
+  /** Quantas chaves de API ativas o usuario tem (as chaves NAO sao tocadas). null = nao deu para contar. */
+  contarChavesAtivas?: () => Promise<number | null>;
   registrar?: (nivel: "info" | "warn", msg: string) => void;
   agora?: () => number;
 }
@@ -66,7 +72,7 @@ export async function definirSenhaInicial(
   nova: string,
   iatSegundos: number | null | undefined,
   deps: DepsDefinirSenha,
-): Promise<{ emailEnviado: boolean; sessoesEncerradas: boolean }> {
+): Promise<{ emailEnviado: boolean; sessoesEncerradas: boolean; tokensOAuthRevogados: number | null }> {
   const agoraMs = (deps.agora ?? Date.now)();
   const erro = validarDefinirSenhaInicial(user, nova, iatSegundos, agoraMs);
   if (erro) throw new ErroDefinirSenha(erro);
@@ -79,12 +85,21 @@ export async function definirSenhaInicial(
   } catch (e: any) {
     deps.registrar?.("warn", `Outras sessoes nao encerradas: ${String(e?.message || "").slice(0, 120)}`);
   }
+  // Tokens OAuth/MCP caem junto com as sessoes. null = nao conseguimos revogar (o e-mail nao afirma nada).
+  let tokensOAuthRevogados: number | null = null;
+  try {
+    tokensOAuthRevogados = deps.revogarTokensOAuth ? await deps.revogarTokensOAuth() : null;
+  } catch (e: any) {
+    deps.registrar?.("warn", `Tokens OAuth/MCP nao revogados: ${String(e?.message || "").slice(0, 120)}`);
+  }
+  let chavesAtivas: number | null = null;
+  try { chavesAtivas = deps.contarChavesAtivas ? await deps.contarChavesAtivas() : null; } catch { /* e-mail omite a contagem */ }
   let emailEnviado = false;
   try {
-    await deps.enviarEmail({ email: user.email, nome: user.name ?? "" }, new Date(agoraMs), { sessoesEncerradas });
+    await deps.enviarEmail({ email: user.email, nome: user.name ?? "" }, new Date(agoraMs), { sessoesEncerradas, tokensOAuthRevogados, chavesAtivas });
     emailEnviado = true;
   } catch (e: any) {
     deps.registrar?.("warn", `Aviso de senha definida nao enviado: ${String(e?.message || "").slice(0, 120)}`);
   }
-  return { emailEnviado, sessoesEncerradas };
+  return { emailEnviado, sessoesEncerradas, tokensOAuthRevogados };
 }

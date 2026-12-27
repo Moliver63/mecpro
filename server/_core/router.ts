@@ -1035,6 +1035,15 @@ const authRouter = router({
             const r = await pool!.query(`UPDATE users SET "passwordHash" = $1, "updatedAt" = NOW() WHERE id = $2 AND ("passwordHash" IS NULL OR "passwordHash" = '')`, [hash, uid]);
             return !!r.rowCount;
           },
+          // Tokens OAuth/MCP caem junto com as sessoes; chaves de API NAO sao tocadas (so contadas para o e-mail).
+          revogarTokensOAuth: async () => {
+            const r = await pool!.query(`UPDATE oauth_tokens SET revoked = true WHERE "userId" = $1 AND revoked = false`, [uid]);
+            return r.rowCount ?? 0;
+          },
+          contarChavesAtivas: async () => {
+            const r = await pool!.query(`SELECT COUNT(*)::int AS n FROM api_keys WHERE "userId" = $1 AND active = true`, [uid]);
+            return Number(r.rows[0]?.n ?? 0);
+          },
           enviarEmail: async (para, quando, info) => {
             const { sendPasswordSetNotice } = await import("../email");
             return sendPasswordSetNotice(para.email, para.nome, dataHoraBR(quando), info);

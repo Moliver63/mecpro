@@ -110,3 +110,8 @@ Pendentes (decisao do Michel ou fora do escopo):
 - Ao bater o limite, o reparo para, não tenta os cards restantes e a geração falha com `CREATIVE_REPAIR_REQUIRED: Limite de 20 chamadas de IA para reparar roteiros atingido. Cards sem roteiro: 2, 5. ...` (numeração dos cards como na tela). Esse erro já sobe até o usuário (`erroDeEnriquecimentoDeveSubir`).
 - Cards reparados antes do limite ficam reparados. A chamada `gemini()` conta como uma, mesmo que o cliente tenha tentativas internas.
 - Testes em `creativeRewriteGuard.test.ts` (42 passam): orçamento, mensagem, parada em `repararRoteiros`, ligação das três chamadas em `ai.ts`. Mutação provada.
+
+## Item 2b: primeira senha também revoga OAuth/MCP e informa chaves de API
+- Ao definir a primeira senha: `oauth_tokens` do usuário marcados `revoked = true` (assistentes/MCP precisam autorizar de novo). Chaves de API (`api_keys`) NÃO são tocadas.
+- E-mail: informa quantas chaves de API ativas o usuário tem e que o lugar para revogar é Configurações > aba API. Se a revogação OAuth ou a contagem falharem, o e-mail não afirma nada sobre elas.
+- Tabela `user_session_cutoffs`: aprovada pelo Michel para o deploy (27/12 20:14).
