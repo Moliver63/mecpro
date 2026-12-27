@@ -8,7 +8,14 @@ export interface PerfilRegional { businessScope?: string | null; city?: string |
 export type RegiaoDoConcorrente = "na_regiao" | "mesma_regiao_ampla" | "fora_da_regiao" | "nao_informada" | "nao_se_aplica";
 
 const norm = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-const escopoDe = (p: PerfilRegional) => norm(p.businessScope) || "local";
+/** "" = o cliente nunca informou o escopo (nao assumimos "local": isso filtraria vendedor online por engano). */
+const escopoDe = (p: PerfilRegional) => norm(p.businessScope);
+const ESCOPOS_VALIDOS = new Set(["local", "regional", "national", "global"]);
+/** Escopo do atendimento nao informado (ou invalido): a tela do Modulo 1 pergunta e a descoberta nao filtra por regiao. */
+export function perfilSemEscopo(p: PerfilRegional | null | undefined): boolean {
+  return !p || !ESCOPOS_VALIDOS.has(escopoDe(p));
+}
+export const AVISO_SEM_ESCOPO = "O perfil não diz se o atendimento é local, regional ou nacional. Sem isso a busca não filtra por região. Informe o escopo no Módulo 1 (Perfil do Cliente), em Localização e Alcance.";
 
 /** Negocio local sem cidade (ou regional sem UF nem cidade): a descoberta nao sabe onde procurar. */
 export function perfilSemRegiao(p: PerfilRegional | null | undefined): boolean {
@@ -27,7 +34,7 @@ const uf = (v: unknown) => { const n = norm(v); return UF_POR_NOME[n] || n; };
 export function regiaoDoConcorrente(c: { city?: string | null; state?: string | null }, p: PerfilRegional | null | undefined): RegiaoDoConcorrente {
   if (!p) return "nao_informada";
   const escopo = escopoDe(p);
-  if (escopo === "national" || escopo === "global") return "nao_se_aplica";
+  if (escopo === "national" || escopo === "global" || !ESCOPOS_VALIDOS.has(escopo)) return "nao_se_aplica";
   const cidadeC = norm(c.city), ufC = uf(c.state), cidadeP = norm(p.city), ufP = uf(p.state);
   if (escopo === "local") {
     if (!cidadeC && !ufC) return "nao_informada";

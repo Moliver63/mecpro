@@ -341,6 +341,11 @@ export default function ClientProfile() {
       return;
     }
     setErroNome("");
+    if (!["local", "regional", "national", "global"].includes(String((form as any).businessScope ?? ""))) {
+      alert("Informe o escopo do negócio (atendimento local, regional ou nacional) em Localização e Alcance. A busca de concorrentes depende disso.");
+      document.getElementById("campo-escopo-do-negocio")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     if (!form.niche || !form.productService) {
       alert("Preencha os campos obrigatórios: Nicho e Produto/Serviço.");
       return;
@@ -488,10 +493,11 @@ export default function ClientProfile() {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
               <div>
                 <label style={{ fontSize: 12, fontWeight: 700, color: "var(--black)", display: "block", marginBottom: 6 }}>Escopo do negócio</label>
-                <select className="input" value={(form as any).businessScope ?? "local"} onChange={e => set("businessScope" as any, e.target.value)} style={{ width: "100%" }}>
-                  <option value="local">🏠 Local — uma cidade/bairro</option>
-                  <option value="regional">🗺️ Regional — estado ou região</option>
-                  <option value="national">🇧🇷 Nacional — Brasil inteiro</option>
+                <select className="input" id="campo-escopo-do-negocio" value={(form as any).businessScope ?? ""} onChange={e => set("businessScope" as any, e.target.value)} style={{ width: "100%" }}>
+                  <option value="" disabled>Selecione: como você atende?</option>
+                  <option value="local">🏠 Atendimento local — uma cidade/bairro</option>
+                  <option value="regional">🗺️ Atendimento regional — estado ou região</option>
+                  <option value="national">🇧🇷 Nacional — venda online ou entrega para o país</option>
                   <option value="global">🌍 Global — internacional</option>
                 </select>
               </div>

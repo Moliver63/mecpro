@@ -3,7 +3,7 @@
  * Componentes extraídos para /components/competitors/
  * Mantém: RaioX (889L) + componente principal (536L)
  */
-import { perfilSemRegiao, AVISO_SEM_CIDADE } from "~shared/competitorRegion";
+import { perfilSemRegiao, perfilSemEscopo, AVISO_SEM_CIDADE, AVISO_SEM_ESCOPO } from "~shared/competitorRegion";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
@@ -971,7 +971,7 @@ export default function CompetitorAnalysis() {
   const discoverMut = trpc.competitors.discoverCompetitors.useMutation({
     onSuccess: (data: any) => {
       // Avisos do servidor (regiao, descartes). O de "sem cidade" ja saiu antes da busca; mostra so os novos.
-      const avisosRegiao = (data?.avisos || []).filter((a: string) => a !== AVISO_SEM_CIDADE);
+      const avisosRegiao = (data?.avisos || []).filter((a: string) => a !== AVISO_SEM_CIDADE && a !== AVISO_SEM_ESCOPO);
       if (!data?.suggestions?.length) {
         toast.warning(avisosRegiao[0] || "Nenhum concorrente encontrado para este perfil. Tente adicionar manualmente.", { duration: 15000 });
         return;
@@ -987,6 +987,10 @@ export default function CompetitorAnalysis() {
   // Sem cidade no perfil a busca nao sabe onde procurar: avisa ANTES e deixa o usuario escolher.
   function iniciarDescoberta(forcar = false) {
     if (!clientProfile) { toast.error("Preencha o Módulo 1 (Perfil do Cliente) primeiro."); return; }
+    if (!forcar && perfilSemEscopo(clientProfile as any)) {
+      toast.warning(AVISO_SEM_ESCOPO, { duration: 15000, action: { label: "Seguir mesmo assim", onClick: () => iniciarDescoberta(true) } });
+      return;
+    }
     if (!forcar && perfilSemRegiao(clientProfile as any)) {
       toast.warning(AVISO_SEM_CIDADE, {
         duration: 15000,

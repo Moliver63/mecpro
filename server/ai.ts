@@ -4196,7 +4196,7 @@ interface DiscoverCompetitorsResult {
 export async function discoverCompetitors(profile: DiscoverCompetitorsProfile): Promise<DiscoverCompetitorsResult[]> {
   const { companyName, niche, productService, websiteUrl, targetAudience } = profile;
   // Campos de localização — usados para buscar concorrentes na região correta
-  const scope   = profile.businessScope || "local";
+  const scope   = profile.businessScope || "";
   const city    = profile.city  || "";
   const state   = profile.state || "";
   const country = profile.country || "Brasil";
@@ -4242,7 +4242,7 @@ ${websiteUrl ? `Website: ${websiteUrl}` : ""}
 
 INSTRUÇÕES:
 - Foque em empresas que anunciam no Meta Ads (Facebook/Instagram) no mesmo nicho
-- ${scope === "national" || scope === "global" ? "Priorize empresas relevantes no mercado do cliente" : `SOMENTE empresas que atuam em ${regionHint}${scope === "regional" ? "" : " (mesma cidade ou região metropolitana)"}. NUNCA traga empresas de outro estado. Se não souber de nenhuma ali, devolva uma lista vazia []`}
+- ${scope === "national" || scope === "global" || !["local", "regional"].includes(scope) ? "Venda online/atendimento nacional: traga concorrentes de QUALQUER região do país, priorizando os do MESMO segmento e produto que a empresa vende" : `SOMENTE empresas que atuam em ${regionHint}${scope === "regional" ? "" : " (mesma cidade ou região metropolitana)"}. NUNCA traga empresas de outro estado. Se não souber de nenhuma ali, devolva uma lista vazia []`}
 - Informe city e state (sigla UF) de cada empresa só se souber, nunca invente
 - Inclua tanto grandes players quanto concorrentes locais relevantes
 - NÃO inclua a própria empresa "${companyName}"

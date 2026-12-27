@@ -5,7 +5,7 @@ import { perfilSemRegiao, regiaoDoConcorrente, prontidaoDoModulo3, concorrenteAn
 
 test("negocio local sem cidade pede aviso antes da descoberta; nacional nao", () => {
   assert.ok(perfilSemRegiao({ businessScope: "local", city: "" }));
-  assert.ok(perfilSemRegiao({ businessScope: null, city: null }));        // padrao do schema e local
+  assert.ok(!perfilSemRegiao({ businessScope: null, city: null }));       // escopo nao informado: nao assume local (pergunta no Modulo 1)
   assert.ok(perfilSemRegiao(null));
   assert.ok(!perfilSemRegiao({ businessScope: "local", city: "Balneário Camboriú" }));
   assert.ok(!perfilSemRegiao({ businessScope: "national" }));
@@ -100,4 +100,50 @@ test("P1-1: roteador usa o filtro (nao so a marca) e o prompt exige a regiao", (
   assert.match(rt, /return \{ suggestions: marcadas, avisos \};/);
   const ai = lerP11(new URL("../ai.ts", import.meta.url), "utf8");
   assert.match(ai, /NUNCA traga empresas de outro estado/);
+});
+
+// ── Ajuste 1 (27/12 20:53): o filtro depende do escopo do atendimento ───────
+import { perfilSemEscopo, AVISO_SEM_ESCOPO } from "../../shared/competitorRegion";
+
+const mistura = [
+  { name: "SC", city: "Itajaí", state: "SC" }, { name: "BA", city: "Salvador", state: "BA" }, { name: "SP", city: "Campinas", state: "SP" },
+];
+
+test("escopo LOCAL: so a regiao (SC) fica", () => {
+  const f = filtrarConcorrentesPorRegiao(mistura, { businessScope: "local", city: "Balneário Camboriú", state: "SC" });
+  assert.deepEqual(f.mantidas.map((m) => m.name), ["SC"]);
+  assert.equal(f.removidas.length, 2);
+});
+
+test("escopo REGIONAL: so o estado fica", () => {
+  const f = filtrarConcorrentesPorRegiao(mistura, { businessScope: "regional", state: "SC" });
+  assert.deepEqual(f.mantidas.map((m) => m.name), ["SC"]);
+});
+
+test("escopo NACIONAL (venda online / entrega para o pais): mantem concorrentes de outras regioes, sem aviso de descarte", () => {
+  const f = filtrarConcorrentesPorRegiao(mistura, { businessScope: "national", city: "Balneário Camboriú", state: "SC" });
+  assert.equal(f.mantidas.length, 3);
+  assert.equal(f.removidas.length, 0);
+  assert.equal(f.aviso, null);
+  assert.ok(f.mantidas.every((m) => m.regiao === "nao_se_aplica"));
+});
+
+test("escopo NAO INFORMADO: nao filtra, avisa para informar no Modulo 1 (nao assume 'local')", () => {
+  for (const p of [{ businessScope: null, city: "X", state: "SC" }, { businessScope: "", state: "SC" }, { businessScope: "qualquer" }, null]) {
+    assert.equal(perfilSemEscopo(p as any), true);
+    assert.equal(filtrarConcorrentesPorRegiao(mistura, p as any).mantidas.length, 3);
+  }
+  assert.equal(perfilSemEscopo({ businessScope: "local" }), false);
+  assert.match(AVISO_SEM_ESCOPO, /Módulo 1/);
+});
+
+test("Modulo 1 pergunta o escopo (sem valor pre-selecionado e bloqueia salvar sem ele); descoberta avisa e o prompt nacional prioriza o segmento", () => {
+  const cp = readFileSync(new URL("../../client/src/pages/ClientProfile.tsx", import.meta.url), "utf8");
+  assert.match(cp, /value=\{\(form as any\)\.businessScope \?\? ""\}/);
+  assert.match(cp, /<option value="" disabled>Selecione/);
+  assert.match(cp, /Informe o escopo do negócio/);
+  const ca = readFileSync(new URL("../../client/src/pages/CompetitorAnalysis.tsx", import.meta.url), "utf8");
+  assert.match(ca, /perfilSemEscopo\(clientProfile as any\)/);
+  const ai = readFileSync(new URL("../ai.ts", import.meta.url), "utf8");
+  assert.match(ai, /QUALQUER região do país, priorizando os do MESMO segmento/);
 });

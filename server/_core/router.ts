@@ -1486,10 +1486,11 @@ const competitorsRouter = router({
 
       // P1-1: negocio local/regional so recebe concorrentes da regiao do perfil; o que veio de fora e descartado
       // (e dito ao usuario). Quem nao informa cidade/UF fica marcado como "Regiao nao confirmada".
-      const { filtrarConcorrentesPorRegiao, perfilSemRegiao, AVISO_SEM_CIDADE } = await import("../../shared/competitorRegion");
+      const { filtrarConcorrentesPorRegiao, perfilSemRegiao, perfilSemEscopo, AVISO_SEM_CIDADE, AVISO_SEM_ESCOPO } = await import("../../shared/competitorRegion");
       const filtro = filtrarConcorrentesPorRegiao(suggestions as any[], profile as any);
       const marcadas = filtro.mantidas;
       const avisos = [
+        ...(perfilSemEscopo(profile as any) ? [AVISO_SEM_ESCOPO] : []),
         ...(perfilSemRegiao(profile as any) ? [AVISO_SEM_CIDADE] : []),
         ...(filtro.aviso ? [filtro.aviso] : []),
       ];
