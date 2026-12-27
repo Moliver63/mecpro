@@ -104,8 +104,8 @@ function blocoDe(fonte: string, inicio: RegExp, tamanho = 600): string {
 }
 
 test("protectedProcedure de router.ts e de trpc.ts chamam assertInputOwnership", () => {
-  assert.match(blocoDe(ROTA, /export const protectedProcedure = /), /assertInputOwnership\([^)]*await getRawInput\(\)\)/);
-  assert.match(blocoDe(TRPC, /export const protectedProcedure = /), /assertInputOwnership\([^)]*await getRawInput\(\)\)/);
+  assert.match(blocoDe(ROTA, /export const protectedProcedure = /), /assertInputOwnership\((?:[^()]|\([^()]*\))*await getRawInput\(\)\)/);
+  assert.match(blocoDe(TRPC, /export const protectedProcedure = /), /assertInputOwnership\((?:[^()]|\([^()]*\))*await getRawInput\(\)\)/);
 });
 
 test("campaigns.get, projects.get, projects.update e projects.delete conferem o dono", () => {

@@ -28,6 +28,16 @@ export interface OwnershipStore {
   getCompetitorById?(id: number): Promise<{ id: number; projectId: number } | null | undefined>;
 }
 
+/**
+ * Loja usada para conferir dono. Em producao e o proprio `db`. O contexto do tRPC e montado so no
+ * servidor (createContext), nunca a partir da requisicao, entao o teste pode injetar uma loja em
+ * memoria em `createCaller({ ..., lojaDeDono })` para exercitar a rota real sem banco.
+ */
+export function lojaDeDono(ctx: unknown, padrao: OwnershipStore): OwnershipStore {
+  const injetada = (ctx as { lojaDeDono?: OwnershipStore } | null | undefined)?.lojaDeDono;
+  return injetada && typeof injetada.getProjectById === "function" ? injetada : padrao;
+}
+
 export const PAPEIS_COM_ACESSO_ADMIN = ["admin", "superadmin"];
 
 function idNumerico(valor: unknown): number | null {

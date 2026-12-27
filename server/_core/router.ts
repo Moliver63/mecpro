@@ -87,7 +87,7 @@ import { evaluateCampaignBriefingReadiness } from "../../shared/campaignBriefing
 import { tikTokReportGet, tikTokReportTentar, TIKTOK_METRICAS_DE_FUNIL_CANDIDATAS } from "../tiktokRelatorio";
 import { aplicarFunil } from "../funilDeTrafego";
 import { withMetaVideoThumbnail } from "../metaVideoCreative";
-import { assertInputOwnership, assertCampaignOwner, assertProjectOwner, assertCompetitorOwner } from "../ownership";
+import { assertInputOwnership, assertCampaignOwner, assertProjectOwner, assertCompetitorOwner, lojaDeDono } from "../ownership";
 import { assinaturaAsaasDoUsuario } from "../asaasOwnership";
 
 const t = initTRPC.context<Context>().create({ transformer: superjson });
@@ -891,7 +891,7 @@ export const protectedProcedure = t.procedure.use(async ({ ctx, next, getRawInpu
   if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
   // Dono de campaignId/projectId numericos conferido aqui, para toda rota da
   // tela de uma vez (auditoria 23/11). Ver server/ownership.ts.
-  await assertInputOwnership(db as any, ctx.user as any, await getRawInput());
+  await assertInputOwnership(lojaDeDono(ctx, db as any), ctx.user as any, await getRawInput());
   return next({ ctx: { ...ctx, user: ctx.user } });
 });
 export const adminProcedure = t.procedure.use(({ ctx, next }) => {
@@ -3564,6 +3564,9 @@ const campaignsRouter = router({
       numCreatives:    z.number().int().min(2).max(10).optional(),
     }))
     .mutation(async ({ input, ctx }) => {
+      // Dono do projeto conferido AQUI tambem (alem do protectedProcedure): antes de plano, perfil ou IA.
+      // Projeto de outro cliente e projeto inexistente dao o mesmo NOT_FOUND.
+      await assertProjectOwner(lojaDeDono(ctx, db as any), ctx.user as any, input.projectId);
       const check = await db.checkPlanLimit(ctx.user.id, "campaigns", { projectId: input.projectId });
       if (!check.allowed) throw new TRPCError({ code: "FORBIDDEN", message: check.reason });
 
