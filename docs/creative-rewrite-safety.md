@@ -29,12 +29,16 @@ Local regression tests do not certify live provider behavior. Production smoke
 testing with the actual campaign is still needed; no Meta publication is part
 of these tests. Missing facts must be collected from the user, not fabricated.
 
-## Campos opcionais vazios (2026-11-20)
+## Campos opcionais vazios e nulos (2026-11-20, atualizado 2026-12-27)
 
-`pain`, `solution`, `script` e `shortDescription` sao opcionais no schema.
-Quando o provedor os devolve vazios (`"pain": ""`), contam como nao enviados:
-nao geram `CREATIVE_REPAIR_REQUIRED` nem pedido de conserto por IA, e o texto
-nao e inventado. `headline`, `description`, `copy`, `hook`, `cta` e `bodyText`
-seguem obrigatorios. Caso real: campanha da Shadia Hasan, Groq devolveu os
-quatro criativos sem `pain`/`solution` e, com Gemini 403 e Cloudflare 410, nao
-havia quem consertasse; a geracao era barrada por um campo que nao e exigido.
+`pain`, `solution`, `script`, `shortDescription` e `bodyText` sao opcionais no schema.
+Quando o provedor os devolve vazios (`"pain": ""`) ou nulos (`"script": null`), ou
+nao os envia, contam como nao enviados: nao geram `CREATIVE_REPAIR_REQUIRED` nem
+pedido de conserto por IA, e o texto nao e inventado. Decisao do Michel (27/12):
+para esses campos, nulo ou ausente passa; texto vazio (`""`) em `bodyText` barra,
+porque um corpo de anuncio em branco nao e "nao enviado", e um defeito.
+`headline`, `description`, `copy`, `hook` e `cta` seguem obrigatorios, inclusive
+contra `null`. Codigo: `CAMPOS_OPCIONAIS_NULL_OK` em `server/creativeRewriteGuard.ts`.
+Caso real: campanha da Shadia Hasan, Groq devolveu os quatro criativos sem
+`pain`/`solution` e, com Gemini 403 e Cloudflare 410, nao havia quem consertasse;
+a geracao era barrada por um campo que nao e exigido.

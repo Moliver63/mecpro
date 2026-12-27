@@ -16,17 +16,22 @@ Fact Guard, quality gate, checagem de placeholder e confirmação de publicaçã
 | 10 | 709cced | Login por senha: uma mensagem única para e-mail inexistente, conta sem senha e senha errada; mesmo gasto de bcrypt | loginMensagem.test.ts |
 | - | 7518a9d | Proposta de WhatsApp Business em `docs/specs/2026-12-27-whatsapp-mensagens-proposta.md` (sem código) | - |
 
-## DECISÃO DO MICHEL
-- Item 3: o que o cliente final vê no card da IA além do estado (hoje: estado e mensagem fixa; detalhe por provedor só para admin).
-- Item 6: bloquear o Módulo 4 sem concorrente analisado ou só avisar (hoje só avisa).
-- Item 10: texto exato da mensagem de login. Hoje: "E-mail ou senha incorretos. Se você costuma entrar com o Google, use o botão Entrar com Google." Dizer "esta conta entra pelo Google" só é seguro depois de provar que a pessoa é dona do e-mail.
-- `docs/creative-rewrite-safety.md` diz que `bodyText` é obrigatório, mas o schema Zod já o tem opcional. Agora null/ausente passa e "" continua barrando. Confirmar a regra.
-- Estado de geração (item 4) é por processo: reinício ou várias instâncias voltam à checagem antiga da última campanha. Decidir se vai para o banco.
-- Mapas de rótulo de CTA duplicados em AdPreviewPanel, LiveAdPreviewModal, FacebookCampaignCreator e GoogleCampaignCreator não foram migrados para `shared/ctaLabels.ts`.
-- WhatsApp: ver a proposta em docs/specs.
+## Decisões do Michel (27/12, 14:17)
+- Item 3: como está. Cliente vê estado e mensagem simples; detalhe por provedor só para admin.
+- Item 6: avisar com botão "Seguir mesmo assim", sem bloquear o Módulo 4.
+- Item 10: manter a mensagem genérica.
+- `bodyText`: nulo ou ausente passa, vazio barra. `docs/creative-rewrite-safety.md` atualizado para bater.
+- Estado da geração fica na memória do processo por agora.
+- CTA duplicados e WhatsApp: ficam para depois.
+
+## PENDÊNCIAS
+- Mover o estado de geração (`server/generationStatus.ts`) da memória do processo para o banco. Hoje, reinício do servidor ou várias instâncias voltam à checagem antiga da última campanha.
+- Migrar os mapas de rótulo de CTA duplicados (AdPreviewPanel, LiveAdPreviewModal, FacebookCampaignCreator, GoogleCampaignCreator) para `shared/ctaLabels.ts`.
+- WhatsApp: proposta em `docs/specs/2026-12-27-whatsapp-mensagens-proposta.md`, sem decisão.
+- Trocar a senha do banco (strings de conexão no histórico do `chave.txt`), limite de tentativas no login, e-mail revelado no cadastro, dependências com vulnerabilidade (ver Segurança).
 
 ## Segurança (sem valores)
-- Histórico (commit 6e805b0, 26/03/2026) contém `chave.txt` com 3 strings de conexão de Postgres com usuário e senha. O repositório é público. O arquivo hoje tem 1 byte, mas o histórico continua acessível. Recomendado: trocar a senha do banco e, se quiser, reescrever o histórico.
+- `chave.txt` removido da raiz e ignorado no `.gitignore` em 27/12. Histórico (commit 6e805b0, 26/03/2026) ainda contém `chave.txt` com 3 strings de conexão de Postgres com usuário e senha. O repositório é público. O arquivo hoje tem 1 byte, mas o histórico continua acessível. Recomendado: trocar a senha do banco e, se quiser, reescrever o histórico.
 - O clone é raso: a varredura do histórico cobre só parte dele. Rodar uma ferramenta de varredura (gitleaks ou trufflehog) no repositório completo.
 - Arquivos atuais: sem chave real. Os achados são exemplos com `<senha>`, um falso `AIza...E2E-fake-key` de teste e falsos positivos em SVG.
 - Login: não encontrei limite de tentativas específico para `auth.login` no servidor (só o limitador de erros do cliente e o da geração). Recomendado adicionar limite por IP e por e-mail. Não implementado por não estar no escopo.

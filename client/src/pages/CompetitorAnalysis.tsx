@@ -987,7 +987,7 @@ export default function CompetitorAnalysis() {
     if (!forcar && perfilSemRegiao(clientProfile as any)) {
       toast.warning(AVISO_SEM_CIDADE, {
         duration: 15000,
-        action: { label: "Buscar mesmo assim", onClick: () => iniciarDescoberta(true) },
+        action: { label: "Seguir mesmo assim", onClick: () => iniciarDescoberta(true) },
       });
       return;
     }
