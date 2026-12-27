@@ -1270,22 +1270,8 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
     },
     async (input) => {
       if (!hasScope(scope, "write")) return scopeErrorContent("write", scope);
-      const project: any = await db.getProjectById(input.projectId);
-      if (!project || project.userId !== userId) {
-        return { content: [{ type: "text", text: `Projeto ${input.projectId} não encontrado ou não pertence a este usuário.` }], isError: true };
-      }
-      const websiteUrl = (() => {
-        const raw = String(input.websiteUrl || "").trim();
-        if (!raw) return undefined;
-        if (/^https?:\/\//i.test(raw)) return raw.replace(/^http:\/\//i, "https://");
-        const lower = raw.toLowerCase().replace(/\s+/g, "");
-        if (/^[a-z0-9][a-z0-9._-]*\.[a-z]{2,}(\/.*)?$/.test(lower)) return `https://${lower}`;
-        return raw;
-      })();
-      await db.upsertClientProfile({ ...input, websiteUrl } as any);
-      return {
-        content: [{ type: "text", text: `Perfil do cliente salvo para o projeto ${input.projectId} (${project.name}).` }],
-      };
+      const { salvarPerfilPeloMcp } = await import("./mcpPerfil");
+      return salvarPerfilPeloMcp(db as any, userId, input);
     }
   );
 
