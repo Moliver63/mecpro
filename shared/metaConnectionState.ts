@@ -5,7 +5,7 @@
  * estado deste modulo, montado no servidor pelo mesmo resolvedor, e dizem qual escopo estao mostrando.
  */
 export type EstadoDaConexaoProjeto = "active" | "needs_reauth" | "revoked";
-export type CodigoMetaDoProjeto = "projeto" | "projeto_reautorizar" | "conta" | "nao_conectada";
+export type CodigoMetaDoProjeto = "projeto" | "projeto_reautorizar" | "conta" | "nao_conectada" | "indisponivel";
 
 export interface EstadoMetaDoProjeto {
   codigo: CodigoMetaDoProjeto;
@@ -15,7 +15,10 @@ export interface EstadoMetaDoProjeto {
   passo: string | null; // o passo exato, quando ha algo a fazer
 }
 
-export function estadoMetaDoProjeto(p: { contaAtiva: boolean; conexaoProjeto: EstadoDaConexaoProjeto | null }): EstadoMetaDoProjeto {
+/** Leitura da conta no banco: "falhou" nao e "nao conectada". `validadeDesconhecida`: token sem data de validade gravada. */
+export interface SituacaoDaConta { contaAtiva: boolean; leituraFalhou?: boolean; validadeDesconhecida?: boolean }
+
+export function estadoMetaDoProjeto(p: { contaAtiva: boolean; conexaoProjeto: EstadoDaConexaoProjeto | null; leituraFalhou?: boolean; validadeDesconhecida?: boolean }): EstadoMetaDoProjeto {
   if (p.conexaoProjeto === "active") {
     return { codigo: "projeto", rotulo: "Conectada a este projeto", tom: "ok",
       mensagem: "Este projeto publica pela conta de anúncios autorizada para ele.", passo: null };
@@ -27,9 +30,19 @@ export function estadoMetaDoProjeto(p: { contaAtiva: boolean; conexaoProjeto: Es
       passo: "Clique em Reautorizar agora e conclua a autorização no mesmo navegador." };
   }
   if (p.contaAtiva) {
+    if (p.validadeDesconhecida) {
+      return { codigo: "conta", rotulo: "Usa a conta de Configurações", tom: "aviso",
+        mensagem: "Este projeto usa a conta Meta conectada em Configurações, mas a validade dessa autorização não está registrada. Não dá para garantir que ela ainda vale: se a Meta a revogou, a publicação vai falhar.",
+        passo: "Para ter certeza, clique em Conectar por autorização e autorize este projeto." };
+    }
     return { codigo: "conta", rotulo: "Usa a conta de Configurações", tom: "ok",
       mensagem: "Este projeto ainda não tem conexão própria e usa a conta Meta conectada em Configurações.",
       passo: "Para dedicar uma conta de anúncios a este projeto, clique em Conectar por autorização." };
+  }
+  if (p.leituraFalhou) {
+    return { codigo: "indisponivel", rotulo: "Não foi possível verificar", tom: "neutro",
+      mensagem: "Não conseguimos ler agora o estado da sua conexão com a Meta. Isso não quer dizer que ela esteja desconectada.",
+      passo: "Atualize a página em instantes. Se continuar, não reconecte ainda: avise o suporte." };
   }
   return { codigo: "nao_conectada", rotulo: "Não conectada", tom: "aviso",
     mensagem: "Nem este projeto nem a sua conta têm a Meta conectada.",
@@ -45,12 +58,18 @@ export interface ResumoMetaDaConta {
   detalhe: string; // diz o escopo do selo e o que acontece nos projetos
 }
 
-export function resumoMetaDaConta(p: { contaAtiva: boolean; estadosDosProjetos: EstadoDaConexaoProjeto[] }): ResumoMetaDaConta {
+export function resumoMetaDaConta(p: { contaAtiva: boolean; estadosDosProjetos: EstadoDaConexaoProjeto[]; leituraFalhou?: boolean; validadeDesconhecida?: boolean }): ResumoMetaDaConta {
   const ativos = p.estadosDosProjetos.filter((e) => e === "active").length;
   const reauth = p.estadosDosProjetos.length - ativos;
   const plural = (n: number) => (n === 1 ? "1 projeto precisa" : `${n} projetos precisam`);
   const base = { contaAtiva: p.contaAtiva, projetosAtivos: ativos, projetosReautorizar: reauth };
   const escopo = "O selo mostra a conexão da sua conta. Cada projeto pode ter a própria conexão por autorização.";
+  if (!p.contaAtiva && p.leituraFalhou && ativos === 0) {
+    return { ...base, rotulo: "Não foi possível verificar", tom: "neutro", detalhe: "Não conseguimos ler agora o estado da sua conexão com a Meta. Isso não quer dizer que ela esteja desconectada. Atualize a página em instantes." };
+  }
+  if (p.contaAtiva && p.validadeDesconhecida && reauth === 0) {
+    return { ...base, rotulo: "Conectado (validade não registrada)", tom: "aviso", detalhe: `${escopo} A validade da autorização da conta não está registrada, então não dá para garantir que a Meta não a revogou. Se uma publicação falhar por autorização, reconecte.` };
+  }
   if (p.contaAtiva && reauth === 0) {
     return { ...base, rotulo: "Conectado", tom: "ok", detalhe: ativos ? `${escopo} ${ativos} projeto(s) com conexão própria, todos válidos.` : escopo };
   }
@@ -70,6 +89,10 @@ export function resumoMetaDaConta(p: { contaAtiva: boolean; estadosDosProjetos: 
  * A conta (tabela `integrations`) so conta como conectada com token, `isActive` ligado e token dentro da validade.
  * Antes o painel do projeto olhava so a existencia do token e Configuracoes so o `isActive`: duas respostas.
  */
+export function contaMetaValidadeDesconhecida(row: { accessToken?: string | null; tokenExpiresAt?: Date | string | null } | null | undefined): boolean {
+  return !!row && !!row.accessToken && !row.tokenExpiresAt;
+}
+
 export function contaMetaAtiva(row: { accessToken?: string | null; isActive?: number | boolean | null; tokenExpiresAt?: Date | string | null } | null | undefined, agoraMs: number = Date.now()): boolean {
   if (!row || !row.accessToken) return false;
   if (row.isActive === 0 || row.isActive === false) return false;

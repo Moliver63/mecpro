@@ -64,3 +64,46 @@ test("consulta de projetos do usuario junta com projects (so os projetos dele)",
   const sp = readFileSync(new URL("../connections/storePg.ts", import.meta.url), "utf8");
   assert.match(sp, /JOIN projects p ON p\.id = c\."projectId" WHERE p\."userId" = \$1 AND c\.provider = \$2/);
 });
+
+// ── Goldfish: estados de borda ──────────────────────────────────────────────
+import { contaMetaValidadeDesconhecida } from "../../shared/metaConnectionState";
+
+test("falha de leitura da conta NAO vira 'Nao conectada': diz que nao foi possivel verificar", () => {
+  const p = estadoMetaDoProjeto({ contaAtiva: false, conexaoProjeto: null, leituraFalhou: true });
+  assert.equal(p.codigo, "indisponivel");
+  assert.match(p.mensagem, /não quer dizer que ela esteja desconectada/);
+  assert.notEqual(p.rotulo, "Não conectada");
+  const r = resumoMetaDaConta({ contaAtiva: false, estadosDosProjetos: [], leituraFalhou: true });
+  assert.equal(r.rotulo, "Não foi possível verificar");
+  assert.notEqual(r.rotulo, "Pendente");
+  // leitura OK e sem conta continua "Nao conectada"
+  assert.equal(estadoMetaDoProjeto({ contaAtiva: false, conexaoProjeto: null }).codigo, "nao_conectada");
+});
+
+test("falha de leitura nao esconde uma conexao propria do projeto que esta ativa", () => {
+  assert.equal(estadoMetaDoProjeto({ contaAtiva: false, conexaoProjeto: "active", leituraFalhou: true }).codigo, "projeto");
+  assert.equal(resumoMetaDaConta({ contaAtiva: false, estadosDosProjetos: ["active"], leituraFalhou: true }).rotulo, "Conectado por projeto");
+});
+
+test("token da conta sem validade registrada: segue usavel, mas o selo nao garante 'Conectado'", () => {
+  const sem = { accessToken: "t", isActive: 1, tokenExpiresAt: null };
+  assert.equal(contaMetaAtiva(sem, AGORA), true);
+  assert.equal(contaMetaValidadeDesconhecida(sem), true);
+  assert.equal(contaMetaValidadeDesconhecida({ accessToken: "t", tokenExpiresAt: amanha }), false);
+  assert.equal(contaMetaValidadeDesconhecida(null), false);
+  const p = estadoMetaDoProjeto({ contaAtiva: true, conexaoProjeto: null, validadeDesconhecida: true });
+  assert.equal(p.tom, "aviso");
+  assert.match(p.mensagem, /validade dessa autorização não está registrada/);
+  assert.match(p.passo || "", /Conectar por autorização/);
+  const r = resumoMetaDaConta({ contaAtiva: true, estadosDosProjetos: [], validadeDesconhecida: true });
+  assert.notEqual(r.rotulo, "Conectado");
+  assert.equal(r.tom, "aviso");
+  // com validade conhecida nada muda
+  assert.equal(resumoMetaDaConta({ contaAtiva: true, estadosDosProjetos: [] }).rotulo, "Conectado");
+});
+
+test("o roteador nao engole erro de banco da conta com .catch(() => null)", () => {
+  const src = readFileSync(new URL("../_core/connectionsRouter.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /resolverIntegracaoMeta\(\{ userId: ctx\.user!\.id \}\)\.catch\(\(\) => null\)/);
+  assert.match(src, /leituraFalhou/);
+});

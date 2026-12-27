@@ -115,3 +115,8 @@ Pendentes (decisao do Michel ou fora do escopo):
 - Ao definir a primeira senha: `oauth_tokens` do usuário marcados `revoked = true` (assistentes/MCP precisam autorizar de novo). Chaves de API (`api_keys`) NÃO são tocadas.
 - E-mail: informa quantas chaves de API ativas o usuário tem e que o lugar para revogar é Configurações > aba API. Se a revogação OAuth ou a contagem falharem, o e-mail não afirma nada sobre elas.
 - Tabela `user_session_cutoffs`: aprovada pelo Michel para o deploy (27/12 20:14).
+
+## Riscos Goldfish corrigidos (decisão do Michel, 27/12 20:14), um commit por risco
+- `lojaDeDono`: com `NODE_ENV=production` a loja injetada é ignorada (teste nos dois ambientes).
+- `set_client_profile` (MCP): `ErroDePerfil` volta como erro com mensagem clara ("Perfil não salvo: ..."), corpo extraído para `server/mcpPerfil.ts` e testado; erro inesperado continua subindo.
+- Meta: (1) falha de leitura da conta no banco vira "Não foi possível verificar" (não mais "Não conectada"/"Pendente"); conexão própria ativa do projeto continua aparecendo. (2) Token da conta sem validade registrada segue usável, mas o selo vira aviso "validade não registrada". Nada valida o token na Meta (sem chamada externa).
