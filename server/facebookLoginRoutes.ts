@@ -79,7 +79,7 @@ export function registrarLoginFacebook(app: Express, deps: {
 
       const { SignJWT } = await import("jose");
       const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
-      const token = await new SignJWT({ userId: user.id, role: user.role }).setProtectedHeader({ alg: "HS256" }).setExpirationTime("7d").sign(secret);
+      const token = await new SignJWT({ userId: user.id, role: user.role }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("7d").sign(secret);
       res.clearCookie(FB_COOKIE, { path: "/api/auth/facebook" });
       res.cookie("token", token, { httpOnly: true, secure: true, sameSite: "lax", maxAge: 7 * 24 * 60 * 60 * 1000 });
       log.info("oauth", "Facebook callback — login concluído", { userId: user.id, destino: !!lido.destino });

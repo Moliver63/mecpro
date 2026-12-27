@@ -38,6 +38,7 @@ import { apiIntegrations as integrations, userAlertConfigs } from "../schema";
 import { SignJWT } from "jose";
 import { validateCode, type ValidatedCode } from "./pixBoletoValidator";
 import { ENV } from "./env";
+import { SENHA_MIN } from "../passwordSetup";
 import { executarConsulta, consultarProcessoPorCNJ } from "../consultaService";
 import { adminIntelligenceRouter } from "./adminIntelligenceRouter";
 import { siteAnalyticsRouter } from "./siteAnalyticsRouter";
@@ -925,7 +926,7 @@ export const rhProcedure = t.procedure.use(({ ctx, next }) => {
 // ============ AUTH ROUTER ============
 const authRouter = router({
   register: publicProcedure
-    .input(z.object({ email: z.string().email(), password: z.string().min(8), name: z.string().min(2), ref: z.string().max(60).optional() }))
+    .input(z.object({ email: z.string().email(), password: z.string().min(SENHA_MIN), name: z.string().min(2), ref: z.string().max(60).optional() }))
     .mutation(async ({ input }) => {
       log.auth("register", "Attempt", { email: input.email });
       const user = await db.registerUser(input.email, input.password, input.name);
@@ -963,7 +964,7 @@ const authRouter = router({
 
       log.auth("login", "Success", { userId: (user as any)!.id, role: (user as any).role });
       const token = await new SignJWT({ userId: user.id })
-        .setProtectedHeader({ alg: "HS256" }).setExpirationTime("7d")
+        .setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("7d")
         .sign(new TextEncoder().encode(ENV.JWT_SECRET));
       ctx.res.cookie("token", token, { httpOnly: true, secure: ENV.NODE_ENV === "production", sameSite: "lax", maxAge: 7 * 24 * 60 * 60 * 1000 });
       // Contas unificadas: login pendente (ex.: Facebook) vira vínculo depois que a pessoa prova a posse com a senha.
@@ -1016,16 +1017,29 @@ const authRouter = router({
       if (!uid) throw new TRPCError({ code: "UNAUTHORIZED" });
       const user = await db.getUserById(uid);
       if (!user) throw new TRPCError({ code: "NOT_FOUND" });
-      const { validarDefinirSenhaInicial } = await import("../passwordSetup");
-      const erro = validarDefinirSenhaInicial(user as any, input.next);
-      if (erro) throw new TRPCError({ code: "BAD_REQUEST", message: erro });
+      const { definirSenhaInicial, ErroDefinirSenha, ERRO_SESSAO_ANTIGA, dataHoraBR } = await import("../passwordSetup");
       const bcrypt = await import("bcryptjs");
-      const hash = await bcrypt.hash(input.next, 12);
       const pool = await getPool();
-      // Condicao no UPDATE: se outra janela definiu a senha no meio, nao sobrescreve.
-      const r = await pool!.query(`UPDATE users SET "passwordHash" = $1, "updatedAt" = NOW() WHERE id = $2 AND ("passwordHash" IS NULL OR "passwordHash" = '')`, [hash, uid]);
-      if (!r.rowCount) throw new TRPCError({ code: "BAD_REQUEST", message: "Esta conta já tem senha. Use Alterar senha, informando a senha atual." });
-      return { success: true };
+      try {
+        return await definirSenhaInicial(user as any, input.next, (ctx as any).sessionIat, {
+          gerarHash: (senha) => bcrypt.hash(senha, 12),
+          // Condicao no UPDATE: se outra janela definiu a senha no meio, nao sobrescreve.
+          gravar: async (hash) => {
+            const r = await pool!.query(`UPDATE users SET "passwordHash" = $1, "updatedAt" = NOW() WHERE id = $2 AND ("passwordHash" IS NULL OR "passwordHash" = '')`, [hash, uid]);
+            return !!r.rowCount;
+          },
+          enviarEmail: async (para, quando) => {
+            const { sendPasswordSetNotice } = await import("../email");
+            return sendPasswordSetNotice(para.email, para.nome, dataHoraBR(quando));
+          },
+          registrar: (nivel, msg) => (log as any)[nivel === "warn" ? "warn" : "info"]("auth", msg, { userId: uid }),
+        });
+      } catch (e: any) {
+        if (e instanceof ErroDefinirSenha) {
+          throw new TRPCError({ code: e.message === ERRO_SESSAO_ANTIGA ? "FORBIDDEN" : "BAD_REQUEST", message: e.message });
+        }
+        throw e;
+      }
     }),
 
   changePassword: protectedProcedure

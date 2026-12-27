@@ -99,6 +99,7 @@ export default function Settings() {
   // B04 FIX: alteração de senha real via tRPC
   const [pwError, setPwError] = useState("");
   const [pwSuccess, setPwSuccess] = useState(false);
+  const [pwSessaoAntiga, setPwSessaoAntiga] = useState(false); // pede novo login pelo Google
   const temSenha = (trpc as any).auth?.hasPassword?.useQuery?.(undefined, { retry: false });
   const semSenha = temSenha?.data?.hasPassword === false; // conta criada pelo Google
   const definirSenha = (trpc as any).auth?.setInitialPassword?.useMutation?.({
@@ -108,7 +109,7 @@ export default function Settings() {
       temSenha?.refetch?.();
       setTimeout(() => setPwSuccess(false), 3000);
     },
-    onError: (err: any) => setPwError(err.message || "Não consegui definir a senha."),
+    onError: (err: any) => { setPwError(err.message || "Não consegui definir a senha."); setPwSessaoAntiga(err?.data?.code === "FORBIDDEN"); },
   });
   const changePassword = trpc.auth.changePassword?.useMutation?.({
     onSuccess: () => {
@@ -219,6 +220,11 @@ export default function Settings() {
             {pwError && (
               <div style={{ background:"#fef2f2", border:"1px solid #fecaca", borderRadius:8, padding:"10px 14px", fontSize:13, color:"#dc2626", marginBottom:12 }}>
                 ⚠️ {pwError}
+                {pwSessaoAntiga && (
+                  <div style={{ marginTop: 8 }}>
+                    <a className="btn btn-sm btn-primary" href="/api/auth/google?redirect=%2Fsettings">Entrar de novo pelo Google</a>
+                  </div>
+                )}
               </div>
             )}
             {pwSuccess && (

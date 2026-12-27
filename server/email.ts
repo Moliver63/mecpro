@@ -46,6 +46,26 @@ export async function sendPasswordResetEmail(email: string, name: string, token:
 }
 
 
+/** Aviso ao dono: uma senha foi definida na conta. `quando` ja formatado em horario de Brasilia. */
+export async function sendPasswordSetNotice(email: string, name: string, quando: string) {
+  const nome = (name || "").replace(/[<>&"]/g, "");
+  return resend.emails.send({
+    from: FROM,
+    to: email,
+    subject: "Uma senha foi definida na sua conta — MECPro",
+    html: `
+      <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px 24px">
+        <h2 style="font-size:22px;font-weight:800;color:#0a0a0a;margin-bottom:8px">Senha definida</h2>
+        <p style="color:#495057;font-size:15px;line-height:1.6">Olá${nome ? " " + nome : ""}, uma senha foi definida na sua conta MECPro em ${quando} (horário de Brasília).</p>
+        <p style="color:#495057;font-size:15px;line-height:1.6">Foi você? Então não precisa fazer nada. Seu login com Google continua funcionando.</p>
+        <p style="color:#495057;font-size:15px;line-height:1.6">Não foi você? Entre na conta pelo Google agora, troque a senha em Configurações e revise os acessos conectados.</p>
+        <hr style="border:none;border-top:1px solid #e9ecef;margin:24px 0"/>
+        <p style="color:#adb5bd;font-size:12px">MECPro — Campaign Intelligence Builder</p>
+      </div>
+    `,
+  });
+}
+
 export async function sendWeeklyReport(
   email: string,
   name: string,

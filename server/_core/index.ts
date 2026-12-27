@@ -1317,6 +1317,7 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
         const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
         const token = await new SignJWT({ userId: user.id, role: user.role })
           .setProtectedHeader({ alg: 'HS256' })
+          .setIssuedAt()
           .setExpirationTime('7d')
           .sign(secret);
 
