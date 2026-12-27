@@ -334,3 +334,37 @@ test("o gerador exige o roteiro no prompt e no reparo quando o card de video est
   assert.match(ai, /repairCreativeFields\(base, parseCreativeRewrite\(String\(raw\)\), facts, pendingFields, exigeRoteiro \? \["script" as any\] : \[\]\)/);
   assert.match(ai, /repairCreativeFields\(current, soPedidos, facts, campos, campos\.includes\("script" as any\) && roteiroFaltando\(current\)/);
 });
+
+// ── Midia real enviada decide; rotulo da IA nao ──────────────────────────────
+test("foto real: card rotulado Reels passa sem roteiro (o rotulo da IA e ignorado)", () => {
+  const rotuladoReels = { ...cardOk, format: "Reels 9:16", mediaType: "video", script: null } as any;
+  // sem midia real, o rotulo vale e o roteiro e exigido
+  assert.equal(roteiroFaltando(rotuladoReels), true);
+  // com foto real enviada, a midia real manda
+  const [foto] = gravarMidiaDosCards([rotuladoReels], "video", "image") as any[];
+  assert.equal(foto.mediaType, "image");
+  assert.equal(roteiroFaltando(foto), false);
+  assert.ok(!issuesDeTexto(foto).some((i) => i.includes(MOTIVO_ROTEIRO_AUSENTE)), "nenhum problema de roteiro");
+  // nem a campanha pedida como video muda isso
+  const [foto2] = gravarMidiaDosCards([{ ...cardOk, format: "Vídeo 15s", script: null }], "video", "image") as any[];
+  assert.equal(roteiroFaltando(foto2), false);
+});
+
+test("foto real: carrossel de fotos continua carrossel; o resto vira imagem; entrada intacta", () => {
+  const entrada = [{ ...cardOk, format: "Carrossel" }, { ...cardOk, format: "Stories 9:16" }, { ...cardOk }] as any[];
+  const copia = JSON.stringify(entrada);
+  const saida: any[] = gravarMidiaDosCards(entrada, undefined, "image");
+  assert.deepEqual(saida.map((c) => c.mediaType), ["carousel", "image", "image"]);
+  assert.equal(JSON.stringify(entrada), copia);
+});
+
+test("sem midia real nada muda (rotulo da IA continua valendo quando nao ha foto)", () => {
+  const [v] = gravarMidiaDosCards([{ ...cardOk, format: "Vídeo 15s", script: null }], undefined, null) as any[];
+  assert.equal(v.mediaType, "video");
+  assert.equal(roteiroFaltando(v), true);
+});
+
+test("o gerador passa a midia real (fotos enviadas) para a gravacao", () => {
+  const ai = lerFonte(new URL("../ai.ts", import.meta.url), "utf8");
+  assert.match(ai, /gravarMidiaDosCards\(creatives, context\?\.mediaFormat, context\?\.realImages\?\.length \? "image" : null\)/);
+});

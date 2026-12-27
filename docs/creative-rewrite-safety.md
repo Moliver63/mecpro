@@ -59,3 +59,7 @@ passa pelo Fact Guard como qualquer outro campo.
 
 A regra do roteiro nao depende de a IA ter escrito "Video" por extenso. `enrichCreativesWithScoresAndImages` chama `gravarMidiaDosCards` na entrada e grava `mediaType` (`video`, `image` ou `carousel`) em todo card. Ordem de decisao em `midiaDoCard`: o que o proprio card declara (`mediaType`, `creativeType`, `format`, `type`) vence; so na falta disso vale o formato que o usuario pediu (`mediaFormat`; "mixed" nao decide). "Stories 9:16" sozinho nao decide: pode ser imagem estatica ou video, e imagem nao exige roteiro. Um `mediaType` valido ja existente nunca e trocado.
 
+### Midia real enviada decide, nunca o rotulo da IA (decisao do Michel, 27/12/2026)
+
+Quando o cliente envia fotos reais (`realImages`), todo card sai com `mediaType` "image" (ou "carousel", se o proprio card for carrossel), mesmo que a IA tenha escrito "Reels" ou "Video" no `format`. Foto real nunca exige roteiro. So na falta de midia real vale o rotulo do card e, depois, o formato pedido. Video real enviado entra no fluxo de publicacao (`upload_creative_video`), depois da geracao, e nao passa por esta regra.
+

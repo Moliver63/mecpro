@@ -154,11 +154,19 @@ export function ehCardDeVideo(creative: any, formatoPedido?: string | null): boo
 
 /**
  * Grava `mediaType` ("video" | "image" | "carousel") em todo card cuja midia da para saber, sem mexer
- * em mais nada. Um `mediaType` valido que ja esta no card nunca e trocado.
+ * em mais nada. Um `mediaType` valido que ja esta no card nunca e trocado, EXCETO quando ha midia real
+ * enviada (`midiaReal`): ai a midia real manda e o rotulo da IA e ignorado.
  */
-export function gravarMidiaDosCards<T>(lista: T[], formatoPedido?: string | null): T[] {
+export function gravarMidiaDosCards<T>(lista: T[], formatoPedido?: string | null, midiaReal?: MidiaDoCard | null): T[] {
   return lista.map((c: any) => {
     if (!c || typeof c !== "object") return c;
+    // Foto ou video REAL enviado pelo cliente decide a midia, nunca o rotulo que a IA escreveu.
+    // So o carrossel de fotos mantem o rotulo "carousel"; qualquer outra coisa vira a midia real.
+    if (midiaReal) {
+      const rotulo = midiaDoCard({ ...c, mediaType: undefined });
+      const m: MidiaDoCard = midiaReal === "image" && rotulo === "carousel" ? "carousel" : midiaReal;
+      return c.mediaType === m ? c : { ...c, mediaType: m };
+    }
     if (c.mediaType === "video" || c.mediaType === "image" || c.mediaType === "carousel") return c;
     const m = midiaDoCard(c, formatoPedido);
     return m ? { ...c, mediaType: m } : c;

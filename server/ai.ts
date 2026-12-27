@@ -9679,7 +9679,8 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
 }) {
   // Todo card sai com `mediaType` (video | image | carousel) gravado: a regra do roteiro de video
   // (P0-4) nao pode depender de a IA ter escrito o formato por extenso.
-  creatives = gravarMidiaDosCards(creatives, context?.mediaFormat);
+  // Fotos reais enviadas pelo cliente decidem a midia: card de foto nunca exige roteiro, mesmo rotulado "Reels" pela IA.
+  creatives = gravarMidiaDosCards(creatives, context?.mediaFormat, context?.realImages?.length ? "image" : null);
   // ── Validação de compliance e segmento nas copies geradas ──────────────────
   const segment = resolveSegmentFromCampaignContext(
     context?.segment,

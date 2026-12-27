@@ -79,7 +79,7 @@ Corrigidos depois da revisao:
 - **Polling** (ver commit seguinte): os endpoints de polling liam `payload.sub`, que nenhum JWT emitido tem.
 
 Pendentes (decisao do Michel ou fora do escopo):
-- DECISAO DO MICHEL: no modo upload (fotos reais), se a IA rotular um card como "Reels"/"Video", hoje ele passa a exigir roteiro e, se o reparo falhar, a campanha cai com CREATIVE_REPAIR_REQUIRED por um card que e foto. Opcoes: nao exigir roteiro em card que usa foto real; ou exigir e deixar como esta.
+- RESOLVIDO (decisao do Michel, 27/12): foto real enviada decide a midia; card de foto rotulado "Reels" pela IA passa sem roteiro. Ver docs/creative-rewrite-safety.md.
 - `REPAROS_DE_ROTEIRO_MAX` limita so o laco externo; cada tentativa chama `improveCreativeIfWeak` (ate 2 rodadas x 2 provedores). Pior caso com 10 cards de video sem roteiro passa de 100 chamadas de IA. Sem laco infinito. Sugestao: limite global por campanha.
 - E-mail de aviso da primeira senha manda "troque a senha em Configuracoes", mas Configuracoes nao deixa trocar sem a senha atual: o caminho real e "Esqueci a senha", e definir a senha nao derruba sessoes existentes. Ajustar o texto e invalidar sessoes e decisao do Michel.
 - Meta: erro de banco no legado vira "Nao conectada"; token revogado pela Meta com validade nula segue "Conectado" (nada valida o token na Meta).
@@ -91,4 +91,3 @@ Pendentes (decisao do Michel ou fora do escopo):
 - Achado pelo Goldfish e confirmado: login por senha, Google e Facebook emitem JWT com `userId`, nunca `sub`. `/api/campaigns/generation-status` (P0-6, escrito nesta rodada copiando o padrao), `/api/campaigns/latest` e o status do concorrente liam `payload.sub` e respondiam sempre vazio. Ou seja, o polling pos-timeout da geracao nao funcionava em producao.
 - `server/sessionUserId.ts` (`userIdDoPayload`: `userId`, depois `sub`, so inteiro positivo) usado nos tres endpoints; a checagem de dono por SQL ou `assertCompetitorOwner` continua igual. Teste com JWT assinado no formato real do login, e guarda contra voltar a ler `payload.sub`.
 - Efeito a observar apos o deploy: `/api/campaigns/latest` e o status do concorrente, que estavam inertes desde antes, passam a responder.
-
