@@ -970,10 +970,13 @@ export default function CompetitorAnalysis() {
 
   const discoverMut = trpc.competitors.discoverCompetitors.useMutation({
     onSuccess: (data: any) => {
+      // Avisos do servidor (regiao, descartes). O de "sem cidade" ja saiu antes da busca; mostra so os novos.
+      const avisosRegiao = (data?.avisos || []).filter((a: string) => a !== AVISO_SEM_CIDADE);
       if (!data?.suggestions?.length) {
-        toast.warning("Nenhum concorrente encontrado para este perfil. Tente adicionar manualmente.");
+        toast.warning(avisosRegiao[0] || "Nenhum concorrente encontrado para este perfil. Tente adicionar manualmente.", { duration: 15000 });
         return;
       }
+      if (avisosRegiao.length) toast.info(avisosRegiao.join(" "), { duration: 12000 });
       setSuggestions(data.suggestions);
       // Quem esta fora da regiao do cliente aparece marcado, mas nao vem pre-selecionado.
       setSelectedSugs(new Set(data.suggestions.map((s: any, i: number) => (s.regiao === "fora_da_regiao" ? -1 : i)).filter((i: number) => i >= 0)));

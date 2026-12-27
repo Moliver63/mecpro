@@ -47,5 +47,57 @@ test("telas: aviso antes de descobrir, 'Analise concluida' so com dados, M4 nao 
   assert.match(pd, /i === 3 && m3Insuficiente/);
   assert.match(pd, /DECISAO DO MICHEL/);
   const rt = readFileSync(new URL("../_core/router.ts", import.meta.url), "utf8");
-  assert.match(rt, /regiaoDoConcorrente\(\{ city: s\.city, state: s\.state \}/);
+  assert.match(rt, /filtrarConcorrentesPorRegiao\(suggestions as any\[\], profile as any\)/); // P1-1 substituiu "so marcar" por "descartar fora da regiao"
+});
+
+// ── P1-1: so concorrentes da regiao ─────────────────────────────────────────
+import { filtrarConcorrentesPorRegiao, lugarDoPerfil } from "../../shared/competitorRegion";
+import { readFileSync as lerP11 } from "node:fs";
+
+const perfilBC = { businessScope: "local", city: "Balneário Camboriú", state: "SC" };
+const bahia = ["Salvador", "Lauro de Freitas", "Feira de Santana", "Camaçari", "Porto Seguro"].map((c, i) => ({ name: `Bahia ${i}`, city: c, state: "BA" }));
+
+test("P1-1: cinco concorrentes da Bahia para Balneario Camboriu/SC: nenhum e listado e o aviso diz isso", () => {
+  const f = filtrarConcorrentesPorRegiao(bahia, perfilBC);
+  assert.equal(f.mantidas.length, 0);
+  assert.equal(f.removidas.length, 5);
+  assert.match(f.aviso || "", /Não encontramos concorrentes em Balneário Camboriú\/SC/);
+  assert.match(f.aviso || "", /5 sugestão/);
+});
+
+test("P1-1: mistura: so SC fica (mesma cidade e outra cidade de SC), sem UF fica marcado, fora some", () => {
+  const f = filtrarConcorrentesPorRegiao([
+    { name: "A", city: "Balneário Camboriú", state: "SC" },
+    { name: "B", city: "Itajaí", state: "Santa Catarina" },
+    { name: "C", city: null, state: null },
+    { name: "D", city: "Salvador", state: "BA" },
+  ], perfilBC);
+  assert.deepEqual(f.mantidas.map((m) => m.name), ["A", "B", "C"]);
+  assert.equal(f.mantidas[0].regiao, "na_regiao");
+  assert.equal(f.mantidas[1].regiao, "mesma_regiao_ampla");
+  assert.equal(f.mantidas[2].regiao, "nao_informada");
+  assert.deepEqual(f.removidas.map((m) => m.name), ["D"]);
+  assert.match(f.aviso || "", /1 sugestão\(ões\) de outras regiões foram descartadas/);
+});
+
+test("P1-1: escopo nacional/global nao filtra; regional filtra por UF", () => {
+  assert.equal(filtrarConcorrentesPorRegiao(bahia, { businessScope: "national" }).mantidas.length, 5);
+  assert.equal(filtrarConcorrentesPorRegiao(bahia, { businessScope: "global" }).aviso, null);
+  const r = filtrarConcorrentesPorRegiao([{ city: "Joinville", state: "SC" }, { city: "Curitiba", state: "PR" }], { businessScope: "regional", state: "SC" });
+  assert.equal(r.mantidas.length, 1);
+  assert.equal(r.removidas.length, 1);
+});
+
+test("P1-1: lista vazia da IA tambem avisa que nada foi encontrado na regiao", () => {
+  const f = filtrarConcorrentesPorRegiao([], perfilBC);
+  assert.match(f.aviso || "", /Não encontramos concorrentes em Balneário Camboriú\/SC/);
+  assert.equal(lugarDoPerfil({ city: "", state: "" }), "a região do cliente");
+});
+
+test("P1-1: roteador usa o filtro (nao so a marca) e o prompt exige a regiao", () => {
+  const rt = lerP11(new URL("../_core/router.ts", import.meta.url), "utf8");
+  assert.match(rt, /filtrarConcorrentesPorRegiao\(suggestions as any\[\], profile as any\)/);
+  assert.match(rt, /return \{ suggestions: marcadas, avisos \};/);
+  const ai = lerP11(new URL("../ai.ts", import.meta.url), "utf8");
+  assert.match(ai, /NUNCA traga empresas de outro estado/);
 });

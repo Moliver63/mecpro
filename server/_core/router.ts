@@ -1484,21 +1484,24 @@ const competitorsRouter = router({
         averageTicket:   (profile as any).averageTicket,
       });
 
-      // Marca (nao esconde) quem esta fora da regiao do cliente; o usuario decide.
-      const { regiaoDoConcorrente, ROTULO_REGIAO, perfilSemRegiao, AVISO_SEM_CIDADE } = await import("../../shared/competitorRegion");
-      const marcadas = suggestions.map((s: any) => {
-        const regiao = regiaoDoConcorrente({ city: s.city, state: s.state }, profile as any);
-        return { ...s, regiao, regiaoRotulo: ROTULO_REGIAO[regiao] };
-      });
-      const avisos = perfilSemRegiao(profile as any) ? [AVISO_SEM_CIDADE] : [];
+      // P1-1: negocio local/regional so recebe concorrentes da regiao do perfil; o que veio de fora e descartado
+      // (e dito ao usuario). Quem nao informa cidade/UF fica marcado como "Regiao nao confirmada".
+      const { filtrarConcorrentesPorRegiao, perfilSemRegiao, AVISO_SEM_CIDADE } = await import("../../shared/competitorRegion");
+      const filtro = filtrarConcorrentesPorRegiao(suggestions as any[], profile as any);
+      const marcadas = filtro.mantidas;
+      const avisos = [
+        ...(perfilSemRegiao(profile as any) ? [AVISO_SEM_CIDADE] : []),
+        ...(filtro.aviso ? [filtro.aviso] : []),
+      ];
 
       log.info("competitors", "discoverCompetitors", {
         projectId: input.projectId,
         userId:    ctx.user.id,
         niche:     profile.niche,
         found:     suggestions.length,
-        foraDaRegiao: marcadas.filter((m: any) => m.regiao === "fora_da_regiao").length,
-        semCidade: avisos.length > 0,
+        descartadasForaDaRegiao: filtro.removidas.length,
+        mantidas:  marcadas.length,
+        semCidade: perfilSemRegiao(profile as any),
       });
 
       return { suggestions: marcadas, avisos };

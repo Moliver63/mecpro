@@ -4241,7 +4241,8 @@ ${websiteUrl ? `Website: ${websiteUrl}` : ""}
 
 INSTRUÇÕES:
 - Foque em empresas que anunciam no Meta Ads (Facebook/Instagram) no mesmo nicho
-- Priorize empresas da mesma região/cidade quando possível; informe city e state de cada uma só se souber, nunca invente
+- ${scope === "national" || scope === "global" ? "Priorize empresas relevantes no mercado do cliente" : `SOMENTE empresas que atuam em ${regionHint}${scope === "regional" ? "" : " (mesma cidade ou região metropolitana)"}. NUNCA traga empresas de outro estado. Se não souber de nenhuma ali, devolva uma lista vazia []`}
+- Informe city e state (sigla UF) de cada empresa só se souber, nunca invente
 - Inclua tanto grandes players quanto concorrentes locais relevantes
 - NÃO inclua a própria empresa "${companyName}"
 - Para cada concorrente, forneça nome, site e URL do Facebook/Instagram se souber

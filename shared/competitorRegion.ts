@@ -67,3 +67,43 @@ export function prontidaoDoModulo3(concorrentes: any[] | null | undefined): Pron
     caminho: lista.length ? "Abra o Módulo 2 e rode a análise de pelo menos um concorrente." : "Abra o Módulo 2, adicione ou descubra concorrentes e rode a análise de pelo menos um.",
   };
 }
+
+
+/** Texto do lugar buscado ("Balneário Camboriú/SC", "SC"), para as mensagens. */
+export function lugarDoPerfil(p: PerfilRegional | null | undefined): string {
+  const cidade = String(p?.city ?? "").trim(), estado = String(p?.state ?? "").trim();
+  return cidade && estado ? `${cidade}/${estado}` : cidade || estado || "a região do cliente";
+}
+
+export interface FiltroRegional<T> {
+  mantidas: Array<T & { regiao: RegiaoDoConcorrente; regiaoRotulo: string }>;
+  removidas: Array<T & { regiao: RegiaoDoConcorrente; regiaoRotulo: string }>;
+  /** Frase para o usuario quando algo foi removido ou nada sobrou; null quando nao ha o que dizer. */
+  aviso: string | null;
+}
+
+/**
+ * P1-1: negocio local/regional so recebe concorrentes da regiao. "Fora da regiao" (outra UF, ou outra cidade
+ * em negocio regional) e removido, nao so marcado. Quem nao tem cidade/UF informada fica, marcado como
+ * "Regiao nao confirmada" (nao da para afirmar que e de fora). Nacional/global nao filtra.
+ */
+export function filtrarConcorrentesPorRegiao<T extends { city?: string | null; state?: string | null }>(
+  sugestoes: T[], perfil: PerfilRegional | null | undefined,
+): FiltroRegional<T> {
+  const marcadas = sugestoes.map((s) => {
+    const regiao = regiaoDoConcorrente(s, perfil);
+    return { ...s, regiao, regiaoRotulo: ROTULO_REGIAO[regiao] };
+  });
+  const mantidas = marcadas.filter((m) => m.regiao !== "fora_da_regiao");
+  const removidas = marcadas.filter((m) => m.regiao === "fora_da_regiao");
+  const lugar = lugarDoPerfil(perfil);
+  let aviso: string | null = null;
+  if (!mantidas.length) {
+    aviso = removidas.length
+      ? `Não encontramos concorrentes em ${lugar}. ${removidas.length} sugestão(ões) de outras regiões foram descartadas. Adicione concorrentes manualmente ou amplie o escopo do negócio no Módulo 1.`
+      : `Não encontramos concorrentes em ${lugar}. Adicione concorrentes manualmente ou amplie o escopo do negócio no Módulo 1.`;
+  } else if (removidas.length) {
+    aviso = `${removidas.length} sugestão(ões) de outras regiões foram descartadas: o perfil busca concorrentes em ${lugar}.`;
+  }
+  return { mantidas, removidas, aviso };
+}
