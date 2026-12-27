@@ -53,3 +53,29 @@ export function metricaOuNulo(v: unknown): number | null {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
+
+
+const reais = (n: number) => `R$ ${n.toLocaleString("pt-BR")}`;
+const NOME_DA_FAIXA: Record<string, string> = { low: "baixa", mid: "média", high: "alta", premium: "premium" };
+
+/**
+ * Rotulo da faixa de orcamento: usa o MESMO valor que "Aplicar" poria no formulario (antes o rotulo dizia
+ * "R$100-500/mes" e o Aplicar colocava R$ 1.500). Uma tabela so.
+ */
+export function rotuloDaFaixaDeOrcamento(faixa: unknown): string {
+  const f = String(faixa ?? "");
+  const v = ORCAMENTO_POR_FAIXA[f];
+  return v ? `${reais(v)}/mês (faixa ${NOME_DA_FAIXA[f]})` : "Não definido";
+}
+
+/**
+ * A recomendacao nunca contradiz o orcamento informado sem explicar: devolve a frase de explicacao quando o
+ * valor recomendado difere do informado; null quando nao ha recomendacao ou os valores batem.
+ */
+export function explicarOrcamentoRecomendado(faixa: unknown, informado: number | null | undefined, amostras?: number): string | null {
+  const rec = ORCAMENTO_POR_FAIXA[String(faixa ?? "")];
+  if (!rec || !Number.isFinite(Number(informado)) || Number(informado) <= 0 || rec === Number(informado)) return null;
+  const base = amostras && amostras > 0 ? `campanhas reais do segmento (${amostras} amostra${amostras === 1 ? "" : "s"})` : "campanhas do segmento";
+  const dir = Number(informado) > rec ? "maior" : "menor";
+  return `Você informou ${reais(Number(informado))}/mês, ${dir} que a referência de ${reais(rec)}/mês, que vem de ${base}. Seu valor é mantido: a recomendação só muda o orçamento se você confirmar.`;
+}

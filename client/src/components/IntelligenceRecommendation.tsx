@@ -23,9 +23,11 @@
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { rotuloDeCta, rotuloDeFormato, rotuloDeGatilho, humanizarCodigo } from "~shared/ctaLabels";
-import { metricaOuNulo } from "~shared/recommendationApply";
+import { metricaOuNulo, rotuloDaFaixaDeOrcamento, explicarOrcamentoRecomendado } from "~shared/recommendationApply";
 
 interface Props {
+  /** Orcamento que o usuario ja informou; a recomendacao explica quando difere dele. */
+  orcamentoInformado?: number;
   platform:  string;
   objective: string;
   niche:     string;
@@ -65,13 +67,6 @@ const TRIGGER_ICONS: Record<string, string> = {
   informacional:   "📋",
 };
 
-const BUDGET_LABELS: Record<string, string> = {
-  low:     "< R$100/mês",
-  mid:     "R$100–500/mês",
-  high:    "R$500–2.000/mês",
-  premium: "> R$2.000/mês",
-  unknown: "Não definido",
-};
 
 const DURATION_LABELS: Record<string, string> = {
   short:   "< 7 dias",
@@ -80,7 +75,7 @@ const DURATION_LABELS: Record<string, string> = {
   unknown: "Não definido",
 };
 
-export default function IntelligenceRecommendation({ platform, objective, niche, onApply, sugestao }: Props) {
+export default function IntelligenceRecommendation({ platform, objective, niche, onApply, sugestao, orcamentoInformado }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [applied,  setApplied]  = useState(false);
 
@@ -175,7 +170,7 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
           { icon: FORMAT_ICONS[rec.recommendedFormat] || "🎯", label: "Formato sugerido", value: rotuloDeFormato(rec.recommendedFormat) },
           { icon: TRIGGER_ICONS[rec.recommendedTrigger] || "⚡", label: "Gatilho",  value: rotuloDeGatilho(rec.recommendedTrigger) },
           { icon: "📣",                                           label: "Botão",     value: rotuloDeCta(rec.recommendedCta) },
-          { icon: "◈",                                           label: "Orçamento", value: BUDGET_LABELS[rec.recommendedBudget] || rec.recommendedBudget },
+          { icon: "◈",                                           label: "Orçamento", value: rotuloDaFaixaDeOrcamento(rec.recommendedBudget) },
           { icon: "📅",                                           label: "Duração",   value: DURATION_LABELS[rec.recommendedDuration] || rec.recommendedDuration },
           { icon: "📍",                                           label: "Posicionamento", value: humanizarCodigo(rec.recommendedPlacement) },
         ].map(item => (
@@ -188,6 +183,12 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
           </div>
         ))}
       </div>
+
+      {explicarOrcamentoRecomendado(rec.recommendedBudget, orcamentoInformado, rec.sampleCount) && (
+        <div style={{ fontSize: 12, color: "#0c4a6e", background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 10, padding: "8px 12px", marginBottom: 14, lineHeight: 1.5 }}>
+          {explicarOrcamentoRecomendado(rec.recommendedBudget, orcamentoInformado, rec.sampleCount)}
+        </div>
+      )}
 
       {/* Métricas esperadas */}
       <div style={{ background: "white", borderRadius: 10, padding: "10px 14px", marginBottom: 14, border: "1px solid #e0f2fe" }}>

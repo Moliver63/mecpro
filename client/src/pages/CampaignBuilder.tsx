@@ -783,6 +783,10 @@ export default function CampaignBuilder() {
                               { label: "Alcance est. (pessoas)", value: fmtFaixa(estimativa.alcance) },
                               { label: "Cliques est.", value: fmtFaixa(estimativa.cliques) },
                               { label: "CPC médio", value: `${fmtReais(estimativa.cpc[0])} a ${fmtReais(estimativa.cpc[1])}` },
+                              ...(estimativa.cpl && estimativa.leads ? [
+                                { label: "CPL médio", value: `${fmtReais(estimativa.cpl[0])} a ${fmtReais(estimativa.cpl[1])}` },
+                                { label: "Leads est. no mês", value: fmtFaixa(estimativa.leads) },
+                              ] : []),
                             ].map(m => (
                               <div key={m.label} style={{ textAlign: "center" }}>
                                 <p style={{ fontSize: 13, fontWeight: 800, color: "white", margin: 0 }}>{m.value}</p>
@@ -899,6 +903,7 @@ export default function CampaignBuilder() {
                     platform={form.platform}
                     objective={form.objective}
                     niche={currentNiche}
+                    orcamentoInformado={form.budget}
                     sugestao={recPendente ? null : (recSugestao ?? null)}
                     onApply={(rec) => {
                       const plano = planejarAplicacao(form, rec, currentNiche);

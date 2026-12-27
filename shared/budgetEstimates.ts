@@ -33,7 +33,7 @@ export function benchmarkDoSegmento(segmentoOuNicho: unknown): NicheBenchmarkEnt
 export type Faixa = [number, number];
 export type Estimativa =
   | { semDados: true; motivo: string }
-  | { semDados: false; alcance: Faixa; cliques: Faixa; cpc: Faixa; ctr: Faixa; cpm: Faixa; segmento: string; premissa: string };
+  | { semDados: false; alcance: Faixa; cliques: Faixa; cpc: Faixa; ctr: Faixa; cpm: Faixa; cpl: Faixa | null; leads: Faixa | null; segmento: string; premissa: string };
 
 export function estimarResultados(orcamento: number, benchmark: NicheBenchmarkEntry | null): Estimativa {
   if (!benchmark) return { semDados: true, motivo: "Sem dados do segmento para estimar." };
@@ -49,6 +49,11 @@ export function estimarResultados(orcamento: number, benchmark: NicheBenchmarkEn
   const cliPior = Math.min(impPior * (ctrMin / 100), alcPior);
   const cliMelhor = Math.min(impMelhor * (ctrMax / 100), alcMelhor);
   const arred = (n: number) => Math.round(n);
+  // CPL e leads: do CPL do segmento (benchmark). Leads = orcamento / CPL, nunca acima dos cliques (cada lead vem de um clique).
+  const [cplMin, cplMax] = benchmark.cpl || [0, 0];
+  const temCpl = cplMin > 0 && cplMax >= cplMin;
+  const leadsPior = temCpl ? Math.min(orcamento / cplMax, cliPior) : 0;
+  const leadsMelhor = temCpl ? Math.min(orcamento / cplMin, cliMelhor) : 0;
   const cpcMelhor = cliMelhor > 0 ? orcamento / cliMelhor : 0;
   const cpcPior = cliPior > 0 ? orcamento / cliPior : 0;
   return {
@@ -57,6 +62,8 @@ export function estimarResultados(orcamento: number, benchmark: NicheBenchmarkEn
     cliques: [arred(cliPior), arred(cliMelhor)],
     cpc: [Math.round(cpcMelhor * 100) / 100, Math.round(cpcPior * 100) / 100],
     ctr: [ctrMin, ctrMax], cpm: [cpmMin, cpmMax],
+    cpl: temCpl ? [cplMin, cplMax] : null,
+    leads: temCpl ? [Math.floor(leadsPior), Math.floor(leadsMelhor)] : null,
     segmento: benchmark.label,
     premissa: `Premissa de mercado (${benchmark.label}): CPM de R$ ${cpmMin} a R$ ${cpmMax}, CTR de ${ctrMin}% a ${ctrMax}%, frequência ${String(FREQUENCIA_ASSUMIDA).replace(".", ",")}. Não é promessa de resultado.`,
   };

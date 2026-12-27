@@ -58,3 +58,48 @@ test("a tela nao usa mais as formulas fixas", () => {
   assert.match(ai, /from "\.\.\/shared\/nicheBenchmarks"/);
   assert.doesNotMatch(ai, /const MARKET_NICHE_BENCHMARKS/);
 });
+
+// ── P1-2: CPL/leads derivados do orcamento e recomendacao que nao contradiz sem explicar ─────────
+import { rotuloDaFaixaDeOrcamento, explicarOrcamentoRecomendado, ORCAMENTO_POR_FAIXA as FAIXAS_P12 } from "../../shared/recommendationApply";
+import { readFileSync as lerP12 } from "node:fs";
+
+test("P1-2: com R$ 1.500 em imoveis, cliques <= alcance e leads <= cliques, CPL vem do segmento", () => {
+  const e = estimarResultados(1500, benchmarkDoSegmento("imoveis"));
+  if (e.semDados === true) throw new Error("esperava dados");
+  assert.ok(e.cliques[0] <= e.alcance[0] && e.cliques[1] <= e.alcance[1]);
+  assert.ok(e.leads && e.leads[0] <= e.cliques[0] && e.leads[1] <= e.cliques[1]);
+  assert.deepEqual(e.cpl, [45, 150]);
+  assert.equal(e.leads![1], Math.floor(Math.min(1500 / 45, e.cliques[1])));
+});
+
+test("P1-2: leads dobram com o orcamento (deriva do orcamento, nao e numero fixo)", () => {
+  const a = estimarResultados(1000, benchmarkDoSegmento("imoveis")), b = estimarResultados(2000, benchmarkDoSegmento("imoveis"));
+  if (a.semDados === true || b.semDados === true) throw new Error("esperava dados");
+  assert.ok(b.leads![1] >= a.leads![1] * 1.9);
+});
+
+test("P1-2: o rotulo da faixa e o valor aplicado sao a mesma tabela (nao 'R$100-500' com Aplicar em R$ 1.500)", () => {
+  for (const f of Object.keys(FAIXAS_P12)) {
+    assert.match(rotuloDaFaixaDeOrcamento(f), new RegExp(`R\\$ ${FAIXAS_P12[f].toLocaleString("pt-BR").replace(".", "\\.")}/mês`));
+  }
+  assert.doesNotMatch(rotuloDaFaixaDeOrcamento("mid"), /100/);
+  assert.equal(rotuloDaFaixaDeOrcamento("unknown"), "Não definido");
+});
+
+test("P1-2: recomendacao diferente do informado vem com explicacao; igual ou sem dado, sem ruido", () => {
+  const msg = explicarOrcamentoRecomendado("low", 1500, 12);
+  assert.match(msg || "", /Você informou R\$ 1\.500\/mês, maior que a referência de R\$ 500\/mês/);
+  assert.match(msg || "", /12 amostras/);
+  assert.match(msg || "", /Seu valor é mantido/);
+  assert.match(explicarOrcamentoRecomendado("high", 1500) || "", /menor que a referência de R\$ 3\.000/);
+  assert.equal(explicarOrcamentoRecomendado("mid", 1500), null);
+  assert.equal(explicarOrcamentoRecomendado("unknown", 1500), null);
+  assert.equal(explicarOrcamentoRecomendado("low", 0), null);
+});
+
+test("P1-2: a tela usa a tabela unica e passa o orcamento informado", () => {
+  const c = lerP12(new URL("../../client/src/components/IntelligenceRecommendation.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(c, /BUDGET_LABELS/);
+  assert.match(c, /rotuloDaFaixaDeOrcamento\(rec\.recommendedBudget\)/);
+  assert.match(lerP12(new URL("../../client/src/pages/CampaignBuilder.tsx", import.meta.url), "utf8"), /orcamentoInformado=\{form\.budget\}/);
+});
