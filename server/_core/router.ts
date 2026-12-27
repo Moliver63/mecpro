@@ -1414,14 +1414,24 @@ const competitorsRouter = router({
         averageTicket:   (profile as any).averageTicket,
       });
 
+      // Marca (nao esconde) quem esta fora da regiao do cliente; o usuario decide.
+      const { regiaoDoConcorrente, ROTULO_REGIAO, perfilSemRegiao, AVISO_SEM_CIDADE } = await import("../../shared/competitorRegion");
+      const marcadas = suggestions.map((s: any) => {
+        const regiao = regiaoDoConcorrente({ city: s.city, state: s.state }, profile as any);
+        return { ...s, regiao, regiaoRotulo: ROTULO_REGIAO[regiao] };
+      });
+      const avisos = perfilSemRegiao(profile as any) ? [AVISO_SEM_CIDADE] : [];
+
       log.info("competitors", "discoverCompetitors", {
         projectId: input.projectId,
         userId:    ctx.user.id,
         niche:     profile.niche,
         found:     suggestions.length,
+        foraDaRegiao: marcadas.filter((m: any) => m.regiao === "fora_da_regiao").length,
+        semCidade: avisos.length > 0,
       });
 
-      return { suggestions };
+      return { suggestions: marcadas, avisos };
     }),
 
 

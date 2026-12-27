@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams, useLocation } from "wouter";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
+import { prontidaoDoModulo3 } from "~shared/competitorRegion";
 
 export default function MarketIntelligence() {
   const { id } = useParams<{ id: string }>();
@@ -11,6 +12,9 @@ export default function MarketIntelligence() {
   const { data: analysis, refetch, isLoading } = trpc.market.get.useQuery(
     { projectId }, { enabled: !!projectId }
   );
+  const { data: concorrentes } = trpc.competitors.list.useQuery({ projectId }, { enabled: !!projectId });
+  // Sem concorrente analisado a leitura de mercado nao tem base: mostra "dados insuficientes" e o caminho.
+  const prontidao = prontidaoDoModulo3(concorrentes as any[]);
   const generate = trpc.market.generate.useMutation({ onSuccess: () => refetch() });
   const [generating, setGenerating] = useState(false);
 
@@ -94,6 +98,16 @@ export default function MarketIntelligence() {
             <div style={{ textAlign: "center", padding: 48, color: "var(--muted)" }}>Carregando...</div>
           ) : hasData ? (
             <div>
+              {prontidao.estado === "dados_insuficientes" && (
+                <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 14, padding: 18, marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
+                  <div>
+                    <p style={{ fontSize: 14, fontWeight: 800, color: "#92400e", marginBottom: 4 }}>⚠ Dados insuficientes</p>
+                    <p style={{ fontSize: 13, color: "#78350f", lineHeight: 1.5 }}>{prontidao.mensagem} {prontidao.caminho} O texto abaixo é uma leitura genérica do perfil e não deve ser tratado como análise de concorrência.</p>
+                  </div>
+                  <button className="btn btn-md btn-green" style={{ whiteSpace: "nowrap" }} onClick={() => setLocation(`/projects/${projectId}/competitors`)}>Ir para Módulo 2 →</button>
+                </div>
+              )}
+
               {/* Grid 2 colunas — 4 cards principais */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
                 {sections.filter(s => !!(analysis as any)[s.key]).map(s => (
@@ -125,9 +139,13 @@ export default function MarketIntelligence() {
               {/* CTA para próximo módulo */}
               <div style={{ background: "linear-gradient(135deg, var(--navy) 0%, #1a3a6e 100%)", borderRadius: 16, padding: 24, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
-                  <p style={{ fontSize: 15, fontWeight: 700, color: "white", marginBottom: 4 }}>◎ Análise concluída! Próximo passo:</p>
+                  <p style={{ fontSize: 15, fontWeight: 700, color: "white", marginBottom: 4 }}>
+                    {prontidao.estado === "ok" ? "◎ Análise concluída! Próximo passo:" : "Análise gerada com dados insuficientes"}
+                  </p>
                   <p style={{ fontSize: 13, color: "rgba(255,255,255,.7)" }}>
-                    Use esses insights para gerar uma campanha otimizada no Módulo 4.
+                    {prontidao.estado === "ok"
+                      ? "Use esses insights para gerar uma campanha otimizada no Módulo 4."
+                      : "Você pode seguir para o Módulo 4, mas a campanha não usará dados de concorrentes. Para uma análise completa, analise ao menos um concorrente no Módulo 2."}
                   </p>
                 </div>
                 <button

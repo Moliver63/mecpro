@@ -4229,6 +4229,9 @@ interface DiscoverCompetitorsResult {
   instagramUrl?: string;
   description?: string;
   confidence: "high" | "medium" | "low";
+  /** Cidade/UF onde o concorrente atua, quando a IA sabe (usado para marcar quem esta fora da regiao do cliente). */
+  city?: string;
+  state?: string;
 }
 export async function discoverCompetitors(profile: DiscoverCompetitorsProfile): Promise<DiscoverCompetitorsResult[]> {
   const { companyName, niche, productService, websiteUrl, targetAudience } = profile;
@@ -4279,7 +4282,7 @@ ${websiteUrl ? `Website: ${websiteUrl}` : ""}
 
 INSTRUÇÕES:
 - Foque em empresas que anunciam no Meta Ads (Facebook/Instagram) no mesmo nicho
-- Priorize empresas da mesma região/cidade quando possível
+- Priorize empresas da mesma região/cidade quando possível; informe city e state de cada uma só se souber, nunca invente
 - Inclua tanto grandes players quanto concorrentes locais relevantes
 - NÃO inclua a própria empresa "${companyName}"
 - Para cada concorrente, forneça nome, site e URL do Facebook/Instagram se souber
@@ -4292,6 +4295,8 @@ Responda APENAS com JSON válido neste formato exato:
     "facebookPageUrl": "https://facebook.com/pagina",
     "instagramUrl": "https://instagram.com/handle",
     "description": "O que fazem e por que competem com ${companyName}",
+    "city": "Cidade onde atua (ou null se nao souber)",
+    "state": "UF (ou null se nao souber)",
     "confidence": "high"
   }
 ]
@@ -4384,6 +4389,8 @@ Retorne APENAS JSON: {"websiteUrl":"https://..."} ou {"websiteUrl":null}`
         facebookPageUrl: r.facebookPageUrl || undefined,
         instagramUrl:    r.instagramUrl    || undefined,
         description:     r.description     || undefined,
+        city:            typeof r.city  === "string" && r.city.trim()  ? r.city.trim().slice(0, 120)  : undefined,
+        state:           typeof r.state === "string" && r.state.trim() ? r.state.trim().slice(0, 60) : undefined,
         confidence:      (["high","medium","low"].includes(r.confidence) ? r.confidence : "medium") as "high"|"medium"|"low",
       }));
 
