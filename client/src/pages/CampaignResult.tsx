@@ -1,5 +1,6 @@
 import { useLocation, useParams } from "wouter";
 import { cleanAICopy } from "@/lib/cleanAITraces";
+import { textoDeExibicao, ctaParaExibir, cortarNaPalavra } from "~shared/textoExibido";
 import PlacementSelector from "@/components/PlacementSelector";
 import { PlacementPresetSelector } from "@/components/PlacementPresetSelector";
 import VSLGeneratorPanel from "@/components/VSLGeneratorPanel";
@@ -1643,7 +1644,7 @@ export default function CampaignResult() {
 
     // Copy — desenvolvimento
     if (copy) {
-      const copyTrimmed = copy.trim().slice(0, 280);
+      const copyTrimmed = textoDeExibicao(copy.trim(), 280);
       if (copyTrimmed && copyTrimmed !== headline) parts.push(copyTrimmed);
     }
 
@@ -1796,9 +1797,9 @@ export default function CampaignResult() {
   // ── SVG premium como preview de criativo ────────────────────────────────────
   function buildCreativeSvg(creative: any, format: "feed" | "stories" | "square"): string {
     try {
-      const headline = String(creative?.headline || creative?.hook || "Criativo").slice(0, 44);
-      const copy     = String(creative?.copy || creative?.bodyText || "").slice(0, 110);
-      const cta      = String(creative?.cta || "Saiba Mais").slice(0, 28);
+      const headline = textoDeExibicao(String(creative?.headline || creative?.hook || "Criativo"), 44);
+      const copy     = textoDeExibicao(String(creative?.copy || creative?.bodyText || ""), 110);
+      const cta      = cortarNaPalavra(ctaParaExibir(creative?.cta, (campaign as any)?.objective), 28);
       const funnel   = String(creative?.funnelStage || "TOF");
       const type     = String(creative?.type || creative?.format || "");
       const angle    = String(creative?.angle || "");
@@ -2601,7 +2602,7 @@ export default function CampaignResult() {
                                     display: "-webkit-box", WebkitLineClamp: 3,
                                     WebkitBoxOrient: "vertical", overflow: "hidden",
                                   }}>
-                                    {cr.headline}
+                                    {textoDeExibicao(cr.headline)}
                                   </p>
                                 )}
                                 {(cr.copy || cr.hook) && creativeFormat === "stories" && (
@@ -2612,7 +2613,7 @@ export default function CampaignResult() {
                                     display: "-webkit-box", WebkitLineClamp: 2,
                                     WebkitBoxOrient: "vertical", overflow: "hidden",
                                   }}>
-                                    {(cr.copy || cr.hook || "").slice(0, 90)}
+                                    {textoDeExibicao(cr.copy || cr.hook || "", 90)}
                                   </p>
                                 )}
                                 {cr.cta && (
@@ -2624,7 +2625,7 @@ export default function CampaignResult() {
                                     textTransform: "uppercase", letterSpacing: 0.5,
                                     boxShadow: "0 2px 12px rgba(0,0,0,0.4)",
                                   }}>
-                                    {cr.cta}
+                                    {ctaParaExibir(cr.cta, (campaign as any)?.objective)}
                                   </span>
                                 )}
                               </div>
@@ -2778,10 +2779,10 @@ export default function CampaignResult() {
                           </button>
                         </div>
                         {cr.hook && !isRedundantHookText(cr.headline, cr.hook) && <p style={{ fontSize: 11, color: "#7c3aed", fontStyle: "italic", marginBottom: 4 }}>🎣 Hook: "{cr.hook}"</p>}
-                        {cr.headline && <p style={{ fontSize: 12, color: "var(--navy)", fontWeight: 600, marginBottom: 3 }}>"{cr.headline}"</p>}
-                        {cr.copy && <p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5, marginBottom: 8 }}>{cr.copy}</p>}
+                        {cr.headline && <p style={{ fontSize: 12, color: "var(--navy)", fontWeight: 600, marginBottom: 3 }}>"{textoDeExibicao(cr.headline)}"</p>}
+                        {cr.copy && <p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5, marginBottom: 8 }}>{textoDeExibicao(cr.copy)}</p>}
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-                          {cr.cta && <span style={{ fontSize: 11, fontWeight: 700, background: "var(--navy)", color: "white", padding: "3px 10px", borderRadius: 6 }}>CTA: {cr.cta}</span>}
+                          {cr.cta && <span style={{ fontSize: 11, fontWeight: 700, background: "var(--navy)", color: "white", padding: "3px 10px", borderRadius: 6 }}>CTA: {ctaParaExibir(cr.cta, (campaign as any)?.objective)}</span>}
                           {cr.complianceRisk && (
                             <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 6,
                               background: cr.complianceRisk === "Baixo" ? "#dcfce7" : cr.complianceRisk === "Médio" ? "#fef3c7" : "#fee2e2",
@@ -3528,10 +3529,10 @@ ${sc.cta}`); }}
                       📋 Copiar
                     </button>
                   </div>
-                  <p style={{ fontSize: 14, fontWeight: 800, color: "#1e1b4b", margin: "0 0 6px" }}>{sc.headline}</p>
-                  <p style={{ fontSize: 13, color: "#374151", lineHeight: 1.6, margin: "0 0 10px" }}>{sc.body}</p>
+                  <p style={{ fontSize: 14, fontWeight: 800, color: "#1e1b4b", margin: "0 0 6px" }}>{textoDeExibicao(sc.headline)}</p>
+                  <p style={{ fontSize: 13, color: "#374151", lineHeight: 1.6, margin: "0 0 10px" }}>{textoDeExibicao(sc.body)}</p>
                   <span style={{ background: "#1877f2", color: "white", fontSize: 11, fontWeight: 800, padding: "5px 14px", borderRadius: 20 }}>
-                    {sc.cta || primaryCTA}
+                    {ctaParaExibir(sc.cta || primaryCTA, (campaign as any)?.objective)}
                   </span>
                 </div>
               ))}
@@ -3911,9 +3912,9 @@ ${sc.cta}`); }}
                           score {item.score}
                         </span>
                       </div>
-                      {item.headline && <p style={{ fontSize: 13, fontWeight: 700, color: "var(--black)", margin: "0 0 4px" }}>{item.headline}</p>}
-                      {item.copy && <p style={{ fontSize: 12, color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>{item.copy}</p>}
-                      {item.cta && <p style={{ fontSize: 11, color: "#1877f2", margin: "6px 0 0", fontWeight: 700 }}>{item.cta}</p>}
+                      {item.headline && <p style={{ fontSize: 13, fontWeight: 700, color: "var(--black)", margin: "0 0 4px" }}>{textoDeExibicao(item.headline)}</p>}
+                      {item.copy && <p style={{ fontSize: 12, color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>{textoDeExibicao(item.copy)}</p>}
+                      {item.cta && <p style={{ fontSize: 11, color: "#1877f2", margin: "6px 0 0", fontWeight: 700 }}>{ctaParaExibir(item.cta, (campaign as any)?.objective)}</p>}
                     </div>
                   ))}
                 </div>

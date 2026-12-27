@@ -33,6 +33,7 @@ import { chamarCloudflareWorkersAI, cloudflareWorkersAIConfigurado } from "./ai-
 import { ctasSemPromessaNaoConfirmada, REGRA_OFERTA_PARA_PROMPT } from "./campaignOfferGuard";
 import { buildCampaignFacts, formatCampaignFactsForPrompt, validateCampaignFactIntegrity, resolveIsRealEstate, type CampaignFacts } from "./campaignFactGuard";
 import { alinharObjetivosAninhados, formatoDeMidiaParaAuditoria } from "./campaignRuleRetrieval";
+import { preencherCard } from "../shared/textoExibido";
 import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, criarOrcamentoDeIA, mensagemLimiteDeRoteiro, type OrcamentoDeIA, creativeTextIssues, repararRoteiros, gravarMidiaDosCards, roteiroFaltando, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
 import { completeGeminiText } from "./geminiResponse";
 import { buildOperationalLessonsContext } from "./systemMemory";
@@ -9682,6 +9683,10 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
   // (P0-4) nao pode depender de a IA ter escrito o formato por extenso.
   // Fotos reais enviadas pelo cliente decidem a midia: card de foto nunca exige roteiro, mesmo rotulado "Reels" pela IA.
   creatives = gravarMidiaDosCards(creatives, context?.mediaFormat, context?.realImages?.length ? "image" : null);
+  // P1-3: variaveis de template ([cidade], [produto]...) preenchidas com os dados do perfil ANTES de pontuar e
+  // validar. O que os dados nao cobrem (ex.: [preço] sem preco no perfil) segue marcado e o gate de placeholder
+  // continua valendo; a tela nunca mostra colchetes (shared/textoExibido.ts).
+  creatives = creatives.map((c) => preencherCard(c, { cidade: context?.city, produto: context?.productName || context?.productService }).card);
   // ── Validação de compliance e segmento nas copies geradas ──────────────────
   const segment = resolveSegmentFromCampaignContext(
     context?.segment,
