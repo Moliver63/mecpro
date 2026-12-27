@@ -163,3 +163,27 @@ test("erro de reparo sobe junto com conflito de fato, em vez de descartar os rep
   // Prefixo parecido nao conta.
   assert.equal(erroDeEnriquecimentoDeveSubir("algo CREATIVE_REPAIR_REQUIRED no meio"), false);
 });
+
+// Item 1 (27/12): opcionais nulos nao derrubam a campanha; obrigatorios continuam barrando.
+import { creativeTextIssues, repairCreativeFields } from "../creativeRewriteGuard";
+
+test("roteiro (script) null passa; headline null bloqueia", () => {
+  const base = { ...clean, bodyText: clean.copy, shortDescription: clean.description };
+  assert.deepEqual(creativeTextIssues({ ...base, script: null, pain: null, solution: null }), []);
+  assert.deepEqual(creativeTextIssues({ ...base, shortDescription: null, bodyText: null }), []);
+  assert.ok(creativeTextIssues({ ...base, headline: null }).some(i => i.startsWith("headline")));
+  for (const k of ["description", "copy", "hook", "cta"]) {
+    assert.ok(creativeTextIssues({ ...base, [k]: null }).length > 0, `${k} null deve bloquear`);
+  }
+});
+
+test("rewrite do provedor com opcionais null e aceito; null em obrigatorio e rejeitado", () => {
+  const ok = acceptCreativeRewrite(clean, { ...clean, script: null, pain: null, solution: null, shortDescription: null, bodyText: null }, facts);
+  assert.equal(ok.headline, clean.headline);
+  assert.throws(() => acceptCreativeRewrite(clean, { ...clean, headline: null }, facts), /rewrite_invalid_schema.*headline/);
+});
+
+test("repairCreativeFields trata opcional null como ausente", () => {
+  const r = repairCreativeFields({ ...clean, script: null }, { ...clean, script: null }, facts);
+  assert.deepEqual(r.rejected, []);
+});

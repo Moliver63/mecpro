@@ -37,6 +37,27 @@ export const CREATIVE_REWRITE_RESPONSE_SCHEMA = {
   required: ["headline", "description", "copy", "hook", "cta", "pain", "solution"],
 };
 
+/**
+ * Campos que o schema declara opcionais. Provedores (Gemini/Groq/DeepSeek)
+ * devolvem `null` neles com frequencia ("script": null) e o Zod rejeita com
+ * "Expected string, received null", derrubando a campanha por um campo que
+ * poderia simplesmente faltar. null aqui equivale a ausente. Headline,
+ * description, copy, hook e cta NAO entram: null neles continua barrando.
+ * bodyText: o schema ja o aceita ausente (docs/creative-rewrite-safety.md o
+ * cita como obrigatorio; vazio "" continua barrando, so null/ausente passa).
+ */
+export const CAMPOS_OPCIONAIS_NULL_OK = ["pain", "solution", "script", "shortDescription", "bodyText"] as const;
+export function opcionalNulo(creative: any, campo: string): boolean {
+  return (CAMPOS_OPCIONAIS_NULL_OK as readonly string[]).includes(campo) && creative?.[campo] === null;
+}
+/** Copia do objeto sem os opcionais nulos (nao muda o original). */
+export function semOpcionaisNulos<T>(obj: T): T {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return obj;
+  const copia: any = { ...(obj as any) };
+  for (const k of CAMPOS_OPCIONAIS_NULL_OK) if (copia[k] === null) delete copia[k];
+  return copia;
+}
+
 export function parseCreativeRewrite(raw: string): unknown {
   const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   try { return JSON.parse(text); }
@@ -51,7 +72,7 @@ export function creativeRewriteFeedback(error: unknown): string {
 }
 
 export function acceptCreativeRewrite(original: any, response: unknown, facts: CampaignFacts, auditSegment?: (candidate: any) => string[]) {
-  const parsed = rewriteSchema.safeParse(response);
+  const parsed = rewriteSchema.safeParse(semOpcionaisNulos(response));
   if (!parsed.success) {
     // Achado real (log de producao, 21/09): "rewrite_invalid_schema"
     // acontecia com frequencia (3 de 8 tentativas de melhoria num unico
@@ -94,12 +115,12 @@ export function duplicateCreativeFields(creatives: any[], index: number): Creati
  */
 export const CAMPOS_OPCIONAIS_VAZIOS_OK = ["pain", "solution", "script", "shortDescription"] as const;
 export function opcionalVazio(creative: any, campo: string): boolean {
-  return (CAMPOS_OPCIONAIS_VAZIOS_OK as readonly string[]).includes(campo)
-    && typeof creative?.[campo] === "string" && !creative[campo].trim();
+  return opcionalNulo(creative, campo) || ((CAMPOS_OPCIONAIS_VAZIOS_OK as readonly string[]).includes(campo)
+    && typeof creative?.[campo] === "string" && !creative[campo].trim());
 }
 
 export function creativeTextIssues(creative: any): string[] {
-  const texts = Object.fromEntries(Object.keys(CREATIVE_TEXT_LIMITS).filter(k => creative[k] !== undefined && !opcionalVazio(creative, k)).map(k => [k, creative[k]]));
+  const texts = Object.fromEntries(Object.keys(CREATIVE_TEXT_LIMITS).filter(k => creative[k] !== undefined && !opcionalVazio(creative, k) && !opcionalNulo(creative, k)).map(k => [k, creative[k]]));
   const result = rewriteSchema.safeParse(texts);
   return result.success ? [] : result.error.issues.map(i => `${i.path.join(".")}: ${i.message}`);
 }
@@ -130,7 +151,7 @@ function applyTextPatch(original: any, patch: Record<string, string>) {
 export function repairCreativeFields(original: any, response: unknown, facts: CampaignFacts,
   fields: CreativeTextField[] = Object.keys(CREATIVE_TEXT_LIMITS) as CreativeTextField[]) {
   if (!response || typeof response !== "object" || Array.isArray(response)) throw new Error("rewrite_invalid_schema: objeto de textos esperado");
-  const input = response as Record<string, unknown>;
+  const input = semOpcionaisNulos(response) as Record<string, unknown>;
   if (Object.keys(input).some(key => !(key in CREATIVE_TEXT_LIMITS))) throw new Error("rewrite_invalid_schema: campo nao autorizado");
   const patch: Record<string, string> = {};
   const rejected: CreativeTextField[] = [];
@@ -138,7 +159,7 @@ export function repairCreativeFields(original: any, response: unknown, facts: Ca
   for (const field of fields) {
     if (field === "bodyText" && input.copy !== undefined && fields.includes("copy")) continue;
     if (field === "shortDescription" && input.description !== undefined && fields.includes("description")) continue;
-    if (["pain", "solution", "script", "bodyText", "shortDescription"].includes(field) && original[field] === undefined && input[field] === undefined) continue;
+    if (["pain", "solution", "script", "bodyText", "shortDescription"].includes(field) && original[field] == null && input[field] === undefined) continue;
     const result = z.string().trim().min(1).max(CREATIVE_TEXT_LIMITS[field]).safeParse(input[field]);
     let reason = result.success ? "" : `use de 1 a ${CREATIVE_TEXT_LIMITS[field]} caracteres`;
     if (result.success) {
