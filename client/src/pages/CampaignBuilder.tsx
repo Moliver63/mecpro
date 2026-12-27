@@ -9,6 +9,9 @@ import { usePlanLimit } from "@/hooks/usePlanLimit";
 import IntelligenceRecommendation from "@/components/IntelligenceRecommendation";
 import CreativeDistributionPanel from "@/components/CreativeDistributionPanel";
 import { evaluateCampaignBriefingReadiness } from "~shared/campaignBriefingReadiness";
+import { primeiroExemploCompleto } from "~shared/exampleFill";
+import { planejarAplicacao, type PlanoDeAplicacao } from "~shared/recommendationApply";
+import { estimarResultados, benchmarkDoSegmento, fmtFaixa, fmtReais } from "~shared/budgetEstimates";
 import { classificarErroDeGeracao, ehErroDeDemora, MENSAGEM_DE_ERRO_DE_GERACAO } from "~shared/generationErrors";
 
 // Objetivos alinhados com o Gerenciador de Anúncios da Meta
@@ -230,10 +233,17 @@ export default function CampaignBuilder() {
   const briefingBlocked = briefingReadiness.status === "blocked";
   const creationBlocked = !campaignCheck.allowed || profileBlocked || briefingBlocked;
 
+  // Recomendacao que muda orcamento/duracao ja definidos: espera confirmacao do usuario.
+  const [recPendente, setRecPendente] = useState<PlanoDeAplicacao | null>(null);
+  const [recSugestao, setRecSugestao] = useState<string | null>(null);
+
   // Nicho atual para recomendação de inteligência
   const currentNiche = (clientProfile as any)?.niche
     || SEGMENT_TO_NICHE[segment]
     || "geral";
+
+  // Estimativas: CPM/CTR do segmento (ou do nicho do perfil). Sem benchmark = "sem dados", nunca 0,00.
+  const estimativa = estimarResultados(form.budget, benchmarkDoSegmento(segment) ?? benchmarkDoSegmento((clientProfile as any)?.niche));
 
   // Pixel/Conversions API só é relevante quando a campanha aponta para um SITE.
   // Sem site, o destino cai em WhatsApp (wa.me) ou Página — nenhum dos dois usa pixel,
@@ -544,6 +554,9 @@ export default function CampaignBuilder() {
                           const def = getSegment(seg.value);
                           const copy = getSegmentCopy(seg.value);
                           const ctaList = def.ui.objective === "sales" ? copy.ctaSales : copy.ctaLeads;
+                          const dadosPerfil = { city: (clientProfile as any)?.city, companyName: (clientProfile as any)?.companyName };
+                          const exemploHeadline = primeiroExemploCompleto(copy.headlines, dadosPerfil);
+                          const exemploCopy = primeiroExemploCompleto(copy.shortCopies, dadosPerfil);
                           return (
                             <div style={{ marginTop: 10 }}>
                               {/* Config badges */}
@@ -552,19 +565,26 @@ export default function CampaignBuilder() {
                                 <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green-dk)", background: "var(--green-xl)", padding: "2px 8px", borderRadius: 20 }}>📘 {def.ui.platform}</span>
                                 <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green-dk)", background: "var(--green-xl)", padding: "2px 8px", borderRadius: 20 }}>💰 R$ {def.ui.budget.toLocaleString()}/mês</span>
                               </div>
-                              {/* Preview das copies do segmento */}
+                              {/* Preview das copies do segmento: so exemplo completo (colchetes preenchidos com o perfil ou descartados) */}
                               <div style={{ background: "#f0fdf4", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--green-xl)" }}>
-                                <p style={{ fontSize: 10, fontWeight: 800, color: "var(--green-dk)", margin: "0 0 6px", textTransform: "uppercase", letterSpacing: 0.5 }}>
-                                  ✍️ Copies geradas para este segmento:
-                                </p>
-                                {/* Headline de exemplo */}
-                                <p style={{ fontSize: 12, fontWeight: 700, color: "#0f172a", margin: "0 0 4px" }}>
-                                  📢 "{copy.headlines[0]}"
-                                </p>
-                                {/* Copy curta de exemplo */}
-                                <p style={{ fontSize: 11, color: "#475569", margin: "0 0 8px", lineHeight: 1.4 }}>
-                                  {copy.shortCopies[0].slice(0, 120)}{copy.shortCopies[0].length > 120 ? "..." : ""}
-                                </p>
+                                {(exemploHeadline || exemploCopy) && (
+                                  <p style={{ fontSize: 10, fontWeight: 800, color: "var(--green-dk)", margin: "0 0 6px", textTransform: "uppercase", letterSpacing: 0.5 }}>
+                                    ✍️ Exemplo de estilo para este segmento:
+                                  </p>
+                                )}
+                                {exemploHeadline && (
+                                  <p style={{ fontSize: 12, fontWeight: 700, color: "#0f172a", margin: "0 0 4px" }}>
+                                    📢 "{exemploHeadline}"
+                                  </p>
+                                )}
+                                {exemploCopy && (
+                                  <p style={{ fontSize: 11, color: "#475569", margin: "0 0 8px", lineHeight: 1.4 }}>
+                                    {exemploCopy.slice(0, 120)}{exemploCopy.length > 120 ? "..." : ""}
+                                  </p>
+                                )}
+                                {!exemploHeadline && !exemploCopy && (
+                                  <p style={{ fontSize: 11, color: "#64748b", margin: "0 0 8px" }}>Os textos serão escritos pela IA com os dados do seu cliente.</p>
+                                )}
                                 {/* CTAs */}
                                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                                   <span style={{ fontSize: 10, color: "#64748b", fontWeight: 600 }}>CTAs:</span>
@@ -751,20 +771,28 @@ export default function CampaignBuilder() {
                       })}
                     </div>
 
+                    {/* Estimativas derivadas de CPM e CTR do segmento (shared/budgetEstimates.ts). Sem dados do segmento: avisa, nao inventa. */}
                     <div style={{ marginTop: 16, background: "var(--navy)", borderRadius: 12, padding: "12px 16px" }}>
                       <p style={{ fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,.5)", marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 }}>Estimativas para R$ {form.budget.toLocaleString("pt-BR")}/mês</p>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
-                        {[
-                          { label: "Alcance est.", value: `${Math.round(form.budget * 8 / 10).toLocaleString()}–${Math.round(form.budget * 12 / 10).toLocaleString()}` },
-                          { label: "Cliques est.", value: `${Math.round(form.budget * 1.2).toLocaleString()}–${Math.round(form.budget * 2).toLocaleString()}` },
-                          { label: "CPC médio", value: `R$ ${(form.budget > 5000 ? 0.45 : form.budget > 1500 ? 0.60 : 0.80).toFixed(2)}` },
-                        ].map(m => (
-                          <div key={m.label} style={{ textAlign: "center" }}>
-                            <p style={{ fontSize: 13, fontWeight: 800, color: "white", margin: 0 }}>{m.value}</p>
-                            <p style={{ fontSize: 9, color: "rgba(255,255,255,.4)", margin: "2px 0 0" }}>{m.label}</p>
+                      {estimativa.semDados ? (
+                        <p style={{ fontSize: 12, color: "rgba(255,255,255,.7)", margin: 0 }}>Sem dados do segmento para estimar alcance, cliques e CPC. Escolha um segmento no passo 1 para ver as premissas.</p>
+                      ) : (
+                        <>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                            {[
+                              { label: "Alcance est. (pessoas)", value: fmtFaixa(estimativa.alcance) },
+                              { label: "Cliques est.", value: fmtFaixa(estimativa.cliques) },
+                              { label: "CPC médio", value: `${fmtReais(estimativa.cpc[0])} a ${fmtReais(estimativa.cpc[1])}` },
+                            ].map(m => (
+                              <div key={m.label} style={{ textAlign: "center" }}>
+                                <p style={{ fontSize: 13, fontWeight: 800, color: "white", margin: 0 }}>{m.value}</p>
+                                <p style={{ fontSize: 9, color: "rgba(255,255,255,.4)", margin: "2px 0 0" }}>{m.label}</p>
+                              </div>
+                            ))}
                           </div>
-                        ))}
-                      </div>
+                          <p style={{ fontSize: 10, color: "rgba(255,255,255,.5)", margin: "8px 0 0", lineHeight: 1.4 }}>{estimativa.premissa}</p>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -871,24 +899,36 @@ export default function CampaignBuilder() {
                     platform={form.platform}
                     objective={form.objective}
                     niche={currentNiche}
+                    sugestao={recPendente ? null : (recSugestao ?? null)}
                     onApply={(rec) => {
-                      const budgetMap: Record<string, number> = {
-                        low: 500, mid: 1500, high: 3000, premium: 5000,
-                      };
-                      const durationMap: Record<string, number> = {
-                        short: 7, mid: 30, long: 60,
-                      };
-                      setForm(f => ({
-                        ...f,
-                        budget:       budgetMap[rec.recommendedBudget]    ?? f.budget,
-                        duration:     durationMap[rec.recommendedDuration] ?? f.duration,
-                        extraContext: f.extraContext
-                          ? f.extraContext
-                          : `Formato recomendado: ${rec.recommendedFormat}. Gatilho: ${rec.recommendedTrigger}. CTA: ${rec.recommendedCta}. Baseado em campanhas reais do segmento ${currentNiche}.`,
-                      }));
+                      const plano = planejarAplicacao(form, rec, currentNiche);
+                      setRecSugestao(plano.formatoSugerido ? `formato ${plano.formatoSugerido} (você escolheu outro, mantivemos o seu)` : null);
+                      // Mudou orcamento ou duracao que o usuario ja tinha? Pede confirmacao mostrando o valor anterior.
+                      if (plano.mudaOrcamento || plano.mudaDuracao) { setRecPendente(plano); return; }
+                      setForm(f => ({ ...f, extraContext: plano.extraContexto || f.extraContext }));
                       toast.success("◎ Parâmetros da inteligência aplicados!");
                     }}
                   />
+                  {recPendente && (
+                    <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: "12px 14px", marginBottom: 16 }}>
+                      <p style={{ fontSize: 13, fontWeight: 800, color: "#92400e", margin: "0 0 6px" }}>Confirmar mudança nos valores da campanha?</p>
+                      {recPendente.mudaOrcamento && (
+                        <p style={{ fontSize: 12, color: "#78350f", margin: "0 0 4px" }}>Orçamento: R$ {recPendente.orcamentoAtual.toLocaleString("pt-BR")} (atual) → R$ {Number(recPendente.orcamentoNovo).toLocaleString("pt-BR")} (recomendado)</p>
+                      )}
+                      {recPendente.mudaDuracao && (
+                        <p style={{ fontSize: 12, color: "#78350f", margin: "0 0 4px" }}>Duração: {recPendente.duracaoAtual} dias (atual) → {recPendente.duracaoNova} dias (recomendado)</p>
+                      )}
+                      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                        <button className="btn btn-sm btn-green" onClick={() => {
+                          const p = recPendente;
+                          setForm(f => ({ ...f, budget: p.mudaOrcamento ? Number(p.orcamentoNovo) : f.budget, duration: p.mudaDuracao ? Number(p.duracaoNova) : f.duration, extraContext: p.extraContexto || f.extraContext }));
+                          setRecPendente(null);
+                          toast.success("◎ Parâmetros da inteligência aplicados!");
+                        }}>Aplicar mudança</button>
+                        <button className="btn btn-sm btn-ghost" onClick={() => { setRecPendente(null); toast.info("Mantivemos seus valores."); }}>Manter os meus</button>
+                      </div>
+                    </div>
+                  )}
 
                   <label style={{ fontSize: 12, fontWeight: 700, color: "var(--black)", display: "block", marginBottom: 6 }}>Nome da campanha *</label>
                   <input className="input" placeholder="Ex: Campanha Leads Q1 2026"

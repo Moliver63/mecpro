@@ -22,12 +22,16 @@
 
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
+import { rotuloDeCta, rotuloDeFormato, rotuloDeGatilho, humanizarCodigo } from "~shared/ctaLabels";
+import { metricaOuNulo } from "~shared/recommendationApply";
 
 interface Props {
   platform:  string;
   objective: string;
   niche:     string;
   onApply?:  (rec: any) => void;
+  /** Texto de sugestao (ex.: formato recomendado quando o usuario ja escolheu outro). Nao altera o formulario. */
+  sugestao?: string | null;
 }
 
 const CONFIDENCE_COLOR: Record<string, string> = {
@@ -76,7 +80,7 @@ const DURATION_LABELS: Record<string, string> = {
   unknown: "Não definido",
 };
 
-export default function IntelligenceRecommendation({ platform, objective, niche, onApply }: Props) {
+export default function IntelligenceRecommendation({ platform, objective, niche, onApply, sugestao }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [applied,  setApplied]  = useState(false);
 
@@ -168,12 +172,12 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
       {/* Parâmetros recomendados — grid compacto */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px,1fr))", gap: 8, marginBottom: 14 }}>
         {[
-          { icon: FORMAT_ICONS[rec.recommendedFormat] || "🎯", label: "Formato",    value: rec.recommendedFormat },
-          { icon: TRIGGER_ICONS[rec.recommendedTrigger] || "⚡", label: "Gatilho",  value: rec.recommendedTrigger },
-          { icon: "📣",                                           label: "CTA",       value: rec.recommendedCta },
+          { icon: FORMAT_ICONS[rec.recommendedFormat] || "🎯", label: "Formato sugerido", value: rotuloDeFormato(rec.recommendedFormat) },
+          { icon: TRIGGER_ICONS[rec.recommendedTrigger] || "⚡", label: "Gatilho",  value: rotuloDeGatilho(rec.recommendedTrigger) },
+          { icon: "📣",                                           label: "Botão",     value: rotuloDeCta(rec.recommendedCta) },
           { icon: "◈",                                           label: "Orçamento", value: BUDGET_LABELS[rec.recommendedBudget] || rec.recommendedBudget },
           { icon: "📅",                                           label: "Duração",   value: DURATION_LABELS[rec.recommendedDuration] || rec.recommendedDuration },
-          { icon: "📍",                                           label: "Placement", value: rec.recommendedPlacement },
+          { icon: "📍",                                           label: "Posicionamento", value: humanizarCodigo(rec.recommendedPlacement) },
         ].map(item => (
           <div key={item.label} style={{
             background: "white", borderRadius: 10, padding: "8px 10px",
@@ -192,10 +196,10 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
         </div>
         <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
           {[
-            { l: "CTR esperado",  v: `${(rec.expectedCtr || 0).toFixed(2)}%`,  color: "#3b82f6" },
-            { l: "CPC esperado",  v: `R$ ${(rec.expectedCpc || 0).toFixed(2)}`, color: "#ef4444" },
-            { l: "ROAS esperado", v: `${(rec.expectedRoas || 0).toFixed(1)}x`,  color: "#10b981" },
-          ].map(m => (
+            { l: "CTR esperado",  n: metricaOuNulo(rec.expectedCtr),  fmt: (n: number) => `${n.toFixed(2)}%`,  color: "#3b82f6" },
+            { l: "CPC esperado",  n: metricaOuNulo(rec.expectedCpc),  fmt: (n: number) => `R$ ${n.toFixed(2)}`, color: "#ef4444" },
+            { l: "ROAS esperado", n: metricaOuNulo(rec.expectedRoas), fmt: (n: number) => `${n.toFixed(1)}x`,  color: "#10b981" },
+          ].map(m => ({ l: m.l, color: m.n == null ? "#94a3b8" : m.color, v: m.n == null ? "sem dados do segmento" : m.fmt(m.n) })).map(m => (
             <div key={m.l}>
               <div style={{ fontSize: 14, fontWeight: 800, color: m.color }}>{m.v}</div>
               <div style={{ fontSize: 10, color: "#94a3b8" }}>{m.l}</div>
@@ -203,6 +207,12 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
           ))}
         </div>
       </div>
+
+      {sugestao && (
+        <div style={{ fontSize: 11, color: "#0c4a6e", background: "#e0f2fe", borderRadius: 8, padding: "6px 10px", marginBottom: 14 }}>
+          💡 Sugestão (não aplicada): {sugestao}
+        </div>
+      )}
 
       {/* Alertas */}
       {rec.alerts && rec.alerts.length > 0 && (
