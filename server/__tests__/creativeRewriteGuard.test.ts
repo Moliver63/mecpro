@@ -368,3 +368,50 @@ test("o gerador passa a midia real (fotos enviadas) para a gravacao", () => {
   const ai = lerFonte(new URL("../ai.ts", import.meta.url), "utf8");
   assert.match(ai, /gravarMidiaDosCards\(creatives, context\?\.mediaFormat, context\?\.realImages\?\.length \? "image" : null\)/);
 });
+
+// ── Item 3: limite global de 20 chamadas de IA no reparo de roteiro ─────────
+import { criarOrcamentoDeIA, mensagemLimiteDeRoteiro, LIMITE_CHAMADAS_REPARO_ROTEIRO, repararRoteiros as repararRoteirosB, erroDeEnriquecimentoDeveSubir as sobeB } from "../creativeRewriteGuard";
+import { readFileSync as lerArquivoB } from "node:fs";
+
+test("orcamento de IA: o limite padrao e 20, a 21a chamada e recusada e marca esgotado", () => {
+  const o = criarOrcamentoDeIA();
+  assert.equal(LIMITE_CHAMADAS_REPARO_ROTEIRO, 20);
+  assert.equal(o.max, 20);
+  for (let i = 0; i < 20; i++) assert.equal(o.tomar(), true, `chamada ${i + 1}`);
+  assert.equal(o.esgotado, true);
+  assert.equal(o.tomar(), false);
+  assert.equal(o.usadas, 20);
+});
+
+test("mensagem do limite diz o limite e os cards sem roteiro (1-based, sem repetir, em ordem)", () => {
+  const m = mensagemLimiteDeRoteiro(20, [4, 1, 1]);
+  assert.match(m, /Limite de 20 chamadas de IA/);
+  assert.match(m, /Cards sem roteiro: 2, 5\./);
+});
+
+test("repararRoteiros para quando o orcamento acaba e devolve os cards restantes em falhas", async () => {
+  const orc = criarOrcamentoDeIA(3);
+  const lista = [1, 2, 3, 4].map(() => ({ format: "Reels", mediaType: "video", script: "" }));
+  const r = await repararRoteirosB(lista, async (card) => { orc.tomar(); return card; /* nunca repara */ }, 2, () => !orc.esgotado);
+  assert.equal(orc.usadas, 3, "nao passa do limite");
+  assert.deepEqual(r.falhas, [0, 1, 2, 3], "todos seguem sem roteiro, inclusive os nao tentados");
+  assert.deepEqual(r.reparados, []);
+});
+
+test("repararRoteiros: cards reparados antes do limite ficam reparados", async () => {
+  const orc = criarOrcamentoDeIA(2);
+  const lista = [0, 1, 2].map(() => ({ format: "Reels", mediaType: "video", script: "" }));
+  const r = await repararRoteirosB(lista, async (card) => { orc.tomar(); return { ...card, script: "Cena 1: abre com o produto. Narração: ... CTA: fale conosco." }; }, 2, () => !orc.esgotado);
+  assert.deepEqual(r.reparados, [0, 1]);
+  assert.deepEqual(r.falhas, [2]);
+});
+
+test("o erro do limite sobe (nao e engolido) e produção protege as tres chamadas de IA do reparo", () => {
+  assert.equal(sobeB(new Error(`CREATIVE_REPAIR_REQUIRED: ${mensagemLimiteDeRoteiro(20, [1])}`)), true);
+  const ai = lerArquivoB(new URL("../ai.ts", import.meta.url), "utf8");
+  assert.match(ai, /if \(orcamento && !orcamento\.tomar\(\)\) return;[^\n]*\n\s*const cf = await callCloudflareFieldFix/);
+  assert.match(ai, /multi && \(!orcamento \|\| orcamento\.tomar\(\)\)\s*\n\s*\? callGroqRewriteCandidate/);
+  assert.match(ai, /if \(orcamento && !orcamento\.tomar\(\)\) throw new Error\("LIMITE_DE_CHAMADAS_DE_IA"\);\s*\n\s*const raw = await gemini\(rewritePrompt/);
+  assert.match(ai, /\[\], orcamentoDeRoteiro,\s*\n\s*\), undefined, \(\) => !orcamentoDeRoteiro\.esgotado\)/);
+  assert.match(ai, /mensagemLimiteDeRoteiro\(orcamentoDeRoteiro\.max, semRoteiro\)/);
+});

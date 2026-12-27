@@ -33,7 +33,7 @@ import { chamarCloudflareWorkersAI, cloudflareWorkersAIConfigurado } from "./ai-
 import { ctasSemPromessaNaoConfirmada, REGRA_OFERTA_PARA_PROMPT } from "./campaignOfferGuard";
 import { buildCampaignFacts, formatCampaignFactsForPrompt, validateCampaignFactIntegrity, resolveIsRealEstate, type CampaignFacts } from "./campaignFactGuard";
 import { alinharObjetivosAninhados, formatoDeMidiaParaAuditoria } from "./campaignRuleRetrieval";
-import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, creativeTextIssues, repararRoteiros, gravarMidiaDosCards, roteiroFaltando, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
+import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, criarOrcamentoDeIA, mensagemLimiteDeRoteiro, type OrcamentoDeIA, creativeTextIssues, repararRoteiros, gravarMidiaDosCards, roteiroFaltando, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
 import { completeGeminiText } from "./geminiResponse";
 import { buildOperationalLessonsContext } from "./systemMemory";
 import { evaluateCampaignQualityGates } from "../shared/campaignQualityGate";
@@ -9744,7 +9744,7 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
     return /\[[^\]]*?\]|\{[^}]*?\}|EMPRESA_AQUI|PRODUTO_AQUI|\bXXX+\b/i.test(t);
   }
 
-  async function improveCreativeIfWeak(creative: any, index: number, fields?: CreativeTextField[], feedback = "", siblings: any[] = []): Promise<any> {
+  async function improveCreativeIfWeak(creative: any, index: number, fields?: CreativeTextField[], feedback = "", siblings: any[] = [], orcamento?: OrcamentoDeIA): Promise<any> {
     let current = creative;
     const facts = context.campaignFacts || buildCampaignFacts({ input: {}, clientProfile: {}, segment });
     let attempts = 0;
@@ -9789,6 +9789,7 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
         `Para remover uma alegacao, reescreva sem ela.\n` +
         outrosCards +
         `Retorne APENAS um objeto JSON com exatamente estas chaves: ${campos.join(", ")}. Cada valor e o texto corrigido, dentro do limite.\n/no_think`;
+      if (orcamento && !orcamento.tomar()) return; // limite de chamadas de IA do reparo de roteiro
       const cf = await callCloudflareFieldFix(promptConserto);
       // So conta chamada que aconteceu: recusa por limite nao gasta a vez do card.
       if (!["limite_diario", "limite_em_voo"].includes(cf.motivo)) consertosUsados++;
@@ -9896,7 +9897,7 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
         const groqAbort = new AbortController();
         const groqTeto = setTimeout(() => groqAbort.abort(), 12000);
         const multi = multiProviderRewriteEnabled();
-        const groqPromise = multi
+        const groqPromise = multi && (!orcamento || orcamento.tomar())
           ? callGroqRewriteCandidate(rewritePrompt, groqAbort.signal).catch(() => ({ texto: null, motivo: "erro" }))
           : Promise.resolve({ texto: null as string | null, motivo: "desligado" });
         const candidatos: CandidatoReescrita[] = [];
@@ -9905,6 +9906,7 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
         let escolhido: ReturnType<typeof escolherMelhorReescrita> = null;
         try {
           try {
+            if (orcamento && !orcamento.tomar()) throw new Error("LIMITE_DE_CHAMADAS_DE_IA");
             const raw = await gemini(rewritePrompt,
               { temperature: 0.3, jsonMode: true, maxOutputTokens: 1600, useCache: false, responseSchema: CREATIVE_REWRITE_RESPONSE_SCHEMA, _endpoint: "improve_creative" },
             );
@@ -10034,14 +10036,24 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
     }
     // Card de video sem roteiro: repara so aquele card (campo script), no maximo REPAROS_DE_ROTEIRO_MAX vezes,
     // em vez de derrubar a campanha inteira. O que sobrar sai em `issues` com o numero do card e o motivo.
+    const orcamentoDeRoteiro = criarOrcamentoDeIA(); // limite global de chamadas de IA do reparo, por campanha
     const reparoRoteiro = await repararRoteiros(improvedList, (card, i, tentativa) => improveCreativeIfWeak(
       card, i, ["script"],
       `O campo script (roteiro do video) deste card esta vazio (tentativa ${tentativa}). Escreva somente o roteiro, em ate ${CREATIVE_TEXT_LIMITS.script} caracteres, sem inventar fatos que nao estejam nos dados confirmados.`,
-    ));
+      [], orcamentoDeRoteiro,
+    ), undefined, () => !orcamentoDeRoteiro.esgotado);
     if (reparoRoteiro.reparados.length || reparoRoteiro.falhas.length) {
       log.warn("ai", "Reparo de roteiro por card", { reparados: reparoRoteiro.reparados.map(i => i + 1), semRoteiro: reparoRoteiro.falhas.map(i => i + 1) });
     }
     reparoRoteiro.lista.forEach((c, i) => { improvedList[i] = c; });
+    // Limite global de chamadas de IA do reparo de roteiro: falha clara dizendo quais cards ficaram sem roteiro.
+    if (orcamentoDeRoteiro.esgotado) {
+      const semRoteiro = improvedList.map((c, i) => (roteiroFaltando(c) ? i : -1)).filter(i => i >= 0);
+      if (semRoteiro.length) {
+        log.warn("ai", "Limite de chamadas de IA do reparo de roteiro atingido", { limite: orcamentoDeRoteiro.max, usadas: orcamentoDeRoteiro.usadas, cardsSemRoteiro: semRoteiro.map(i => i + 1) });
+        throw new Error(`CREATIVE_REPAIR_REQUIRED: ${mensagemLimiteDeRoteiro(orcamentoDeRoteiro.max, semRoteiro)}`);
+      }
+    }
     const issues = improvedList.flatMap((c, index) => [
       ...creativeTextIssues(c).map(issue => `card ${index + 1}: ${issue}`),
       ...(isCarousel ? duplicateCreativeFields(improvedList, index).map(field => `card ${index + 1}: ${field} repetido`) : []),

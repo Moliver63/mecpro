@@ -184,10 +184,44 @@ export const REPAROS_DE_ROTEIRO_MAX = 2;
  * Repara so os cards de video sem roteiro, um a um, ate `max` tentativas por card. Devolve a lista nova
  * (mesma ordem; midia e posicao intocadas) e os cards que continuam sem roteiro. `reparar` e quem chama a IA.
  */
+/** Limite global de chamadas de IA gastas reparando roteiro, por campanha (decisao do Michel, 27/12). */
+export const LIMITE_CHAMADAS_REPARO_ROTEIRO = 20;
+
+export interface OrcamentoDeIA {
+  readonly max: number;
+  readonly usadas: number;
+  readonly esgotado: boolean;
+  /** Reserva uma chamada. false = limite atingido (nao chame a IA). Cada chamada enviada conta, mesmo cancelada depois. */
+  tomar(): boolean;
+}
+
+export function criarOrcamentoDeIA(max: number = LIMITE_CHAMADAS_REPARO_ROTEIRO): OrcamentoDeIA {
+  let usadas = 0;
+  let recusou = false;
+  return {
+    max,
+    get usadas() { return usadas; },
+    get esgotado() { return recusou || usadas >= max; },
+    tomar() {
+      if (usadas >= max) { recusou = true; return false; }
+      usadas++;
+      return true;
+    },
+  };
+}
+
+/** Mensagem do limite: diz o limite e quais cards (numeracao 1-based, como na tela) ficaram sem roteiro. */
+export function mensagemLimiteDeRoteiro(max: number, cardsSemRoteiro: number[]): string {
+  const cards = [...new Set(cardsSemRoteiro)].sort((a, b) => a - b).map(i => i + 1).join(", ");
+  return `Limite de ${max} chamadas de IA para reparar roteiros atingido. Cards sem roteiro: ${cards}. Gere de novo ou escreva o roteiro desses cards.`;
+}
+
 export async function repararRoteiros(
   lista: any[],
   reparar: (card: any, index: number, tentativa: number) => Promise<any>,
   max: number = REPAROS_DE_ROTEIRO_MAX,
+  /** Consultado antes de cada tentativa; false encerra o reparo e os cards restantes entram em `falhas`. */
+  podeTentar: () => boolean = () => true,
 ): Promise<{ lista: any[]; reparados: number[]; falhas: number[] }> {
   const saida = [...lista];
   const reparados: number[] = [];
@@ -196,6 +230,7 @@ export async function repararRoteiros(
     if (!roteiroFaltando(saida[i])) continue;
     let ok = false;
     for (let t = 1; t <= max && !ok; t++) {
+      if (!podeTentar()) break;
       try {
         const novo = await reparar(saida[i], i, t);
         if (novo && !roteiroFaltando(novo)) { saida[i] = novo; ok = true; }

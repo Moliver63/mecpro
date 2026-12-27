@@ -104,3 +104,9 @@ Pendentes (decisao do Michel ou fora do escopo):
 - Ao definir a senha: grava corte = agora e reemite o cookie da sessão atual (continua logada). Middleware logo após o cookie-parser descarta o cookie `token` com iat anterior ao corte, em todas as rotas (tRPC e Express). Falha de leitura = falha aberta (ninguém é deslogado por erro).
 - Escopo: cookie de navegador. Tokens OAuth/MCP e chaves de API não são afetados (limite documentado).
 - Testes: `sessaoPrimeiraSenha.test.ts` (texto do e-mail, fluxo com tokens reais do emissor, outro usuário intacto, falha aberta, corte só avança, ligação em produção). Mutação provada.
+
+## Item 3: limite global de 20 chamadas de IA no reparo de roteiro
+- Cada campanha gerada tem um orçamento de 20 chamadas de IA só para reparar roteiro (`criarOrcamentoDeIA`, `LIMITE_CHAMADAS_REPARO_ROTEIRO`). Conta cada chamada enviada: Gemini, Groq (conta ao disparar, mesmo se cancelada depois) e conserto dirigido da Cloudflare. A reescrita normal dos cards (fora do reparo de roteiro) não gasta esse orçamento.
+- Ao bater o limite, o reparo para, não tenta os cards restantes e a geração falha com `CREATIVE_REPAIR_REQUIRED: Limite de 20 chamadas de IA para reparar roteiros atingido. Cards sem roteiro: 2, 5. ...` (numeração dos cards como na tela). Esse erro já sobe até o usuário (`erroDeEnriquecimentoDeveSubir`).
+- Cards reparados antes do limite ficam reparados. A chamada `gemini()` conta como uma, mesmo que o cliente tenha tentativas internas.
+- Testes em `creativeRewriteGuard.test.ts` (42 passam): orçamento, mensagem, parada em `repararRoteiros`, ligação das três chamadas em `ai.ts`. Mutação provada.
