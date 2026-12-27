@@ -125,12 +125,48 @@ export function opcionalVazio(creative: any, campo: string): boolean {
  * (so o campo `script`, com limite de tentativas) e, se ainda faltar, a falha diz o card e o motivo.
  */
 export const MOTIVO_ROTEIRO_AUSENTE = "roteiro ausente (obrigatorio em anuncio de video)";
-export function ehCardDeVideo(creative: any): boolean {
-  return [creative?.format, creative?.type, creative?.mediaType, creative?.creativeType]
-    .some((v) => typeof v === "string" && /v[ií]deo|video|reels?|stories/i.test(v));
+export type MidiaDoCard = "video" | "image" | "carousel";
+
+/** Texto de formato -> midia. "Stories 9:16" sozinho NAO diz nada: pode ser imagem estatica ou video. */
+function midiaDeTexto(v: unknown): MidiaDoCard | null {
+  if (typeof v !== "string" || !v.trim()) return null;
+  if (/v[ií]deo|video|reels?/i.test(v)) return "video";
+  if (/carrossel|carousel/i.test(v)) return "carousel";
+  if (/imagem|image|foto|est[aá]tic/i.test(v)) return "image";
+  return null;
 }
-export function roteiroFaltando(creative: any): boolean {
-  if (!ehCardDeVideo(creative)) return false;
+
+/**
+ * Midia do card. O que o proprio card declara (mediaType, creativeType, format, type, nessa ordem) vence;
+ * so na falta disso vale o formato que o usuario pediu para a campanha ("mixed" e vazio nao decidem).
+ */
+export function midiaDoCard(creative: any, formatoPedido?: string | null): MidiaDoCard | null {
+  for (const campo of [creative?.mediaType, creative?.creativeType, creative?.format, creative?.type]) {
+    const m = midiaDeTexto(campo);
+    if (m) return m;
+  }
+  return midiaDeTexto(formatoPedido);
+}
+
+export function ehCardDeVideo(creative: any, formatoPedido?: string | null): boolean {
+  return midiaDoCard(creative, formatoPedido) === "video";
+}
+
+/**
+ * Grava `mediaType` ("video" | "image" | "carousel") em todo card cuja midia da para saber, sem mexer
+ * em mais nada. Um `mediaType` valido que ja esta no card nunca e trocado.
+ */
+export function gravarMidiaDosCards<T>(lista: T[], formatoPedido?: string | null): T[] {
+  return lista.map((c: any) => {
+    if (!c || typeof c !== "object") return c;
+    if (c.mediaType === "video" || c.mediaType === "image" || c.mediaType === "carousel") return c;
+    const m = midiaDoCard(c, formatoPedido);
+    return m ? { ...c, mediaType: m } : c;
+  }) as T[];
+}
+
+export function roteiroFaltando(creative: any, formatoPedido?: string | null): boolean {
+  if (!ehCardDeVideo(creative, formatoPedido)) return false;
   const s = creative?.script;
   return typeof s !== "string" || !s.trim();
 }

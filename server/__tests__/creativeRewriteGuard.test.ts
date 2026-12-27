@@ -236,3 +236,69 @@ test("ai.ts chama o reparo antes de montar a lista de problemas", async () => {
   const a = ai.indexOf("await repararRoteiros(improvedList");
   assert.ok(a > 0 && a < ai.indexOf("const issues = improvedList.flatMap"));
 });
+
+// ── Midia do card gravada pelo gerador (mediaType) ──────────────────────────
+import { midiaDoCard, gravarMidiaDosCards } from "../creativeRewriteGuard";
+import { readFileSync as lerFonte } from "node:fs";
+
+test("midiaDoCard: o que o card declara vence; Stories sozinho nao decide", () => {
+  assert.equal(midiaDoCard({ format: "Vídeo 15s" }), "video");
+  assert.equal(midiaDoCard({ format: "Reels 9:16" }), "video");
+  assert.equal(midiaDoCard({ format: "Carrossel" }), "carousel");
+  assert.equal(midiaDoCard({ format: "Imagem estática" }), "image");
+  assert.equal(midiaDoCard({ format: "Stories 9:16" }), null);
+  assert.equal(midiaDoCard({ format: "Stories 9:16", mediaType: "video" }), "video");
+  assert.equal(midiaDoCard({ type: "direct_offer" }), null);
+  // o formato pedido so entra na falta do que o card diz; "mixed" nao decide
+  assert.equal(midiaDoCard({}, "video"), "video");
+  assert.equal(midiaDoCard({ format: "Imagem estática" }, "video"), "image");
+  assert.equal(midiaDoCard({}, "mixed"), null);
+  assert.equal(midiaDoCard({}, undefined), null);
+});
+
+test("gravarMidiaDosCards: grava mediaType, nao troca o valido e nao mexe no resto", () => {
+  const entrada = [
+    { id: 1, format: "Vídeo 30s", headline: "A" },
+    { id: 2, format: "Carrossel", headline: "B" },
+    { id: 3, format: "Stories 9:16", headline: "C" },
+    { id: 4, mediaType: "image", format: "Vídeo 15s", headline: "D" },
+    { id: 5, headline: "E" },
+  ];
+  const copia = JSON.stringify(entrada);
+  const saida: any[] = gravarMidiaDosCards(entrada, undefined);
+  assert.equal(JSON.stringify(entrada), copia, "a entrada nao pode ser alterada");
+  assert.deepEqual(saida.map((c) => c.mediaType), ["video", "carousel", undefined, "image", undefined]);
+  assert.equal(saida[0].headline, "A");
+  // com a campanha pedida como video, so os cards sem pista ganham video
+  const comPedido: any[] = gravarMidiaDosCards(entrada, "video");
+  assert.deepEqual(comPedido.map((c) => c.mediaType), ["video", "carousel", "video", "image", "video"]);
+});
+
+test("P0-4 dispara: card de video sem format e sem roteiro, campanha pedida como video", async () => {
+  const cardSemFormato = { ...cardOk, script: null } as any;
+  assert.equal(roteiroFaltando(cardSemFormato), false, "sem nenhuma pista, nao e video");
+  const [gravado] = gravarMidiaDosCards([cardSemFormato], "video") as any[];
+  assert.equal(gravado.mediaType, "video");
+  assert.equal(roteiroFaltando(gravado), true);
+  assert.ok(issuesDeTexto(gravado).some((i) => i.includes(MOTIVO_ROTEIRO_AUSENTE)));
+  const chamadas: number[] = [];
+  const r = await repararRoteiros([ { ...cardOk, script: "ok" }, gravado ], async (card, i) => { chamadas.push(i); return { ...card, script: "Cena 1: abre no produto." }; });
+  assert.deepEqual(chamadas, [1], "so o card de video sem roteiro e reparado");
+  assert.deepEqual(r.falhas, []);
+});
+
+test("Stories estatico sem roteiro nao e barrado como se fosse video", () => {
+  const [stories] = gravarMidiaDosCards([{ ...cardOk, format: "Stories 9:16", script: null }], undefined) as any[];
+  assert.equal(roteiroFaltando(stories), false);
+});
+
+test("o gerador grava a midia antes do reparo de roteiro e passa o formato pedido", () => {
+  const ai = lerFonte(new URL("../ai.ts", import.meta.url), "utf8");
+  const ini = ai.indexOf("async function enrichCreativesWithScoresAndImages(");
+  assert.ok(ini > 0);
+  const corpo = ai.slice(ini);
+  const grava = corpo.indexOf("gravarMidiaDosCards(creatives");
+  const reparo = corpo.indexOf("repararRoteiros(improvedList");
+  assert.ok(grava > 0 && reparo > 0 && grava < reparo, "gravarMidiaDosCards deve vir antes de repararRoteiros");
+  assert.match(ai, /mediaFormat:\s+input\.mediaFormat,\n\s+\};\n\s+const enrichedCreatives = await enrichCreativesWithScoresAndImages\(parsedCreatives, contextoDeEnriquecimento\)/);
+});

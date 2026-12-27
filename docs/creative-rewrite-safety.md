@@ -54,3 +54,8 @@ ainda faltar, a geração falha com `card N: script: roteiro ausente (obrigatori
 em anuncio de video)`, que traduz para a mensagem fixa de reparo em
 `shared/generationErrors.ts`. O roteiro nunca é inventado fora do reparo por IA, que
 passa pelo Fact Guard como qualquer outro campo.
+
+### Como o gerador marca o card como video
+
+A regra do roteiro nao depende de a IA ter escrito "Video" por extenso. `enrichCreativesWithScoresAndImages` chama `gravarMidiaDosCards` na entrada e grava `mediaType` (`video`, `image` ou `carousel`) em todo card. Ordem de decisao em `midiaDoCard`: o que o proprio card declara (`mediaType`, `creativeType`, `format`, `type`) vence; so na falta disso vale o formato que o usuario pediu (`mediaFormat`; "mixed" nao decide). "Stories 9:16" sozinho nao decide: pode ser imagem estatica ou video, e imagem nao exige roteiro. Um `mediaType` valido ja existente nunca e trocado.
+

@@ -65,3 +65,10 @@ Fact Guard, quality gate, checagem de placeholder e confirmação de publicaçã
 - `lojaDeDono(ctx, db)` (server/ownership.ts): o middleware e a rota leem a loja de dono do contexto; em produção é sempre o `db` (o contexto é montado só em `createContext`, nunca pela requisição). O teste injeta uma loja em memória e chama o `appRouter` real.
 - Varredura (tRPC, MCP, Express): `projectId`, `campaignId` e `competitorId` numéricos de nível raiz são conferidos pelo middleware em todo `protectedProcedure`. Rotas com `id` solto conferem por SQL com `userId` ou por helper. Rotas `adminProcedure` têm acesso global por desenho. `campaignId: z.string()` é id de plataforma (Meta, Google, TikTok), que roda com o token do próprio usuário. Nenhuma rota usa `z.coerce` nesses campos e nenhuma `publicProcedure` recebe esses ids (teste guarda isso). Nenhuma brecha entre clientes encontrada.
 - Testes: `server/__tests__/geracaoDono.test.ts` (usuário A com projeto de B recebe NOT_FOUND, mesma resposta que projeto inexistente, dono e admin passam, sem login é UNAUTHORIZED, ordem das checagens no corpo da rota). Mutação feita: sem a checagem na rota, o teste de ordem falha; sem o middleware, as rotas que dependem só dele falham.
+
+## Gerador marca a midia do card (P0-4, complemento)
+
+- Conferido: o prompt principal pede `format` ("Video 15s", "Reels 9:16", "Stories 9:16"...) e os cards de reserva gravam `format`, mas nada garantia o campo quando a IA o omitia, e "stories" estava na lista de video (um Stories de imagem seria barrado por falta de roteiro).
+- `gravarMidiaDosCards` grava `mediaType` em todo card na entrada de `enrichCreativesWithScoresAndImages`; `midiaDoCard` decide (card vence; senao o formato pedido; "mixed" e Stories sozinho nao decidem). O chamador principal passa `mediaFormat`.
+- Testes em `creativeRewriteGuard.test.ts` (30 passam): card sem formato com campanha pedida como video dispara a regra e repara so aquele card; Stories estatico nao e barrado; o gerador chama a gravacao antes do reparo (mutacao verificada).
+

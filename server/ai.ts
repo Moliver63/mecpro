@@ -33,7 +33,7 @@ import { chamarCloudflareWorkersAI, cloudflareWorkersAIConfigurado } from "./ai-
 import { ctasSemPromessaNaoConfirmada, REGRA_OFERTA_PARA_PROMPT } from "./campaignOfferGuard";
 import { buildCampaignFacts, formatCampaignFactsForPrompt, validateCampaignFactIntegrity, resolveIsRealEstate, type CampaignFacts } from "./campaignFactGuard";
 import { alinharObjetivosAninhados, formatoDeMidiaParaAuditoria } from "./campaignRuleRetrieval";
-import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, creativeTextIssues, repararRoteiros, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
+import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, creativeTextIssues, repararRoteiros, gravarMidiaDosCards, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
 import { completeGeminiText } from "./geminiResponse";
 import { buildOperationalLessonsContext } from "./systemMemory";
 import { evaluateCampaignQualityGates } from "../shared/campaignQualityGate";
@@ -8446,6 +8446,7 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
         realImages:     input.realImages,          // fotos reais do cliente (modo upload)
         photoInsights:  input.photoInsights,
         skipAIGeneration: useEcoEngine,
+        mediaFormat:    input.mediaFormat,
       };
       const enrichedCreatives = await enrichCreativesWithScoresAndImages(parsedCreatives, contextoDeEnriquecimento);
       criativosDescartadosNaGeracao = contextoDeEnriquecimento.criativosDescartados || [];
@@ -9664,6 +9665,8 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
   niche?: string;
   city?: string;
   skipAIGeneration?: boolean;
+  /** Formato pedido pelo usuario (video, image, carousel, mixed). So decide a midia do card quando o proprio card nao diz. */
+  mediaFormat?: string;
   realImages?: string[];  // fotos reais do cliente — quando presentes, substituem FLUX
   photoInsights?: Array<{
     role?: string;
@@ -9674,6 +9677,9 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
     isFeatured?: boolean;
   }>;
 }) {
+  // Todo card sai com `mediaType` (video | image | carousel) gravado: a regra do roteiro de video
+  // (P0-4) nao pode depender de a IA ter escrito o formato por extenso.
+  creatives = gravarMidiaDosCards(creatives, context?.mediaFormat);
   // ── Validação de compliance e segmento nas copies geradas ──────────────────
   const segment = resolveSegmentFromCampaignContext(
     context?.segment,
