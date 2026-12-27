@@ -11,6 +11,8 @@
  *    duracao, regiao, plataforma e objetivo;
  *  - orcamento do briefing e sempre TOTAL do periodo.
  */
+import { formatarReais } from "../shared/moeda";
+
 export interface ExtracaoLivre {
   patch: Record<string, unknown>;
   /** Linhas legiveis do que sera registrado. */
@@ -22,7 +24,7 @@ export interface ExtracaoLivre {
 const UFS = new Set("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" "));
 
 /** "1.500" -> 1500; "1.500,50" -> 1500.5; "50" -> 50; "2 mil" -> 2000; "1,5 mil" -> 1500. */
-export function numeroBR(bruto: string, mil = false): number | null {
+export function numeroBR(bruto: string, mil: boolean | number = false): number | null {
   let s = bruto.trim();
   if (!s) return null;
   if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
@@ -30,20 +32,21 @@ export function numeroBR(bruto: string, mil = false): number | null {
   else if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
   const n = Number(s);
   if (!Number.isFinite(n) || n <= 0) return null;
-  return mil ? Math.round(n * 1000 * 100) / 100 : n;
+  const fator = typeof mil === "number" ? mil : mil ? 1000 : 1;
+  return fator === 1 ? n : Math.round(n * fator * 100) / 100;
 }
 
 const MOEDA = /(?:r\$\s*|rs\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*mil\b)?(\s*reais\b)?/gi;
-const brl = (n: number) => `R$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+const brl = formatarReais;
 
 function valoresEmReais(texto: string) {
   const achados: Array<{ valor: number; inicio: number; fim: number; apos: string; antes: string }> = [];
-  const re = new RegExp(/(r\$|rs)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*mil\b)?|(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*mil)?\s*reais\b/gi);
+  const re = new RegExp(/(r\$|rs)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*(?:milh(?:[ãa]o|[õo]es)|mil\b))?|(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*(?:milh(?:[ãa]o|[õo]es)|mil\b))?\s*reais\b/gi);
   let m: RegExpExecArray | null;
   while ((m = re.exec(texto))) {
     const numero = m[2] ?? m[4];
-    const mil = !!(m[3] ?? m[5]);
-    const valor = numeroBR(numero, mil);
+    const unidade = String(m[3] ?? m[5] ?? "").trim().toLowerCase();
+    const valor = numeroBR(numero, /^milh/.test(unidade) ? 1_000_000 : unidade ? 1000 : false);
     if (valor == null) continue;
     achados.push({ valor, inicio: m.index, fim: m.index + m[0].length, apos: texto.slice(m.index + m[0].length, m.index + m[0].length + 24), antes: texto.slice(Math.max(0, m.index - 24), m.index) });
   }
@@ -93,7 +96,11 @@ export function extrairBriefingDeTextoLivre(texto: string): ExtracaoLivre {
   const t = String(texto || "").slice(0, 2000);
 
   // ── Valores em reais: diario x total ──
-  const valores = valoresEmReais(t);
+  // Valor de 1 milhao ou mais nao e verba de anuncio: e preco da oferta. Nao entra no orcamento (nem como "solto").
+  const todosValores = valoresEmReais(t);
+  const valores = todosValores.filter((v) => v.valor < 1_000_000);
+  const grandes = [...new Set(todosValores.filter((v) => v.valor >= 1_000_000).map((v) => v.valor))];
+  if (grandes.length) duvidas.push(`${grandes.map(brl).join(" e ")}: parece o preço da oferta, não o orçamento da campanha; não registrei como orçamento`);
   const totais: number[] = [];
   const diarios: number[] = [];
   const soltos: number[] = [];

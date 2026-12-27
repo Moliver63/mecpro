@@ -32,7 +32,8 @@ import { CAMPOS_PARA_RASCUNHO } from "./chatReasoning";
  */
 
 import { Router } from "express";
-import { briefingContext, mergeChatBriefing, campaignResultText, generationErrorText, isLastCampaignLinkRequest, avisoDeCriativosDescartados } from "./chatBriefing";
+import { corrigirValoresNaResposta } from "../shared/moeda";
+import { briefingContext, mergeChatBriefing, campaignResultText, blocoDoBriefingPersistente, generationErrorText, isLastCampaignLinkRequest, avisoDeCriativosDescartados } from "./chatBriefing";
 import { chatSessionMiddleware } from "./chatSession";
 import { GoogleGenAI, FunctionCallingConfigMode, type Content, type FunctionDeclaration, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
 import Groq from "groq-sdk";
@@ -2434,7 +2435,7 @@ chatRouter.get("/status", (_req, res) => {
 // remove esse tipo de anotacao antes de mostrar/salvar a resposta.
 function sanitizarRespostaChat(texto: string): string {
   if (!texto) return texto;
-  return texto
+  return corrigirValoresNaResposta(texto)
     .replace(/\.{2,}\s*[\[(]\s*aguard[^[\]()]*[\])]/gi, "")
     .replace(/[\[(]\s*aguard[^[\]()]*[\])]/gi, "")
     .replace(/[ \t]{2,}/g, " ")
@@ -2572,7 +2573,7 @@ chatRouter.post("/", authChat, chatSessionMiddleware, (req: any, _res, next) => 
     const owned = await queryChatWorkspace(userId, { projectId: state.lastCampaign.projectId, campaignId: state.lastCampaign.id }, db);
     if (!owned.erro) return finish({ resposta: campaignResultText(state.lastCampaign), campanha: state.lastCampaign, modo: "local" });
   }
-  if (state && Object.keys(state.briefing).length) mensagens.unshift({ role: "user", content: `BRIEFING PERSISTENTE (dados de turnos anteriores; correcao atual prevalece): ${JSON.stringify(state.briefing)}` });
+  if (state && Object.keys(state.briefing).length) mensagens.unshift({ role: "user", content: blocoDoBriefingPersistente(state.briefing, missingCampaignIntake(state.briefing)) });
 
   // Capturado ANTES da nota interna de anexo de foto ser adicionada
   // abaixo — essa nota é instrução pra IA, não texto que o usuário
