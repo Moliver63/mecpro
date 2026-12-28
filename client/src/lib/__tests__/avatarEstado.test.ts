@@ -91,3 +91,40 @@ test("markup: video mudo, em loop, autoplay, playsinline sobre a imagem parada; 
   assert.match(precarga, /preload="auto"/);
   assert.doesNotMatch(html, /acenando\.mp4|comemorando\.mp4|falando\.mp4/);
 });
+
+import { readFileSync } from "node:fs";
+import { respostaChegou, campanhaFicouPronta } from "../avatarEstado";
+
+test("falando: so na virada do carregamento com resposta do assistente; historico e abertura nao disparam", () => {
+  const resp = { role: "assistant", content: "Montei o rascunho." };
+  assert.deepEqual(respostaChegou(true, false, resp), { fala: true, texto: "Montei o rascunho.", campanhaPronta: false });
+  assert.equal(respostaChegou(false, false, resp).fala, false);          // historico restaurado / abrir o chat
+  assert.equal(respostaChegou(true, true, resp).fala, false);            // ainda carregando
+  assert.equal(respostaChegou(true, false, { role: "user", content: "oi" }).fala, false);
+  assert.equal(respostaChegou(true, false, undefined).fala, false);
+});
+
+test("comemorando: resposta do chat com campanha criada", () => {
+  const r = respostaChegou(true, false, { role: "assistant", content: "Pronto", campanha: { id: 7 } });
+  assert.equal(r.campanhaPronta, true);
+});
+
+test("comemorando pelo servidor: so quando a conclusao e mais nova que a vista; a primeira leitura e so base", () => {
+  assert.equal(campanhaFicouPronta(undefined, 1000), false); // abriu o chat com campanha antiga
+  assert.equal(campanhaFicouPronta(null, null), false);
+  assert.equal(campanhaFicouPronta(null, 2000), true);       // nao havia nenhuma e agora ha
+  assert.equal(campanhaFicouPronta(2000, 2000), false);
+  assert.equal(campanhaFicouPronta(2000, 3000), true);
+  assert.equal(campanhaFicouPronta(3000, null), false);
+});
+
+test("fiacao: o chat de criacao usa o avatar com o estado do hook; o hook consulta o servidor", () => {
+  const chat = readFileSync("client/src/components/shared/CampaignChat.tsx", "utf8");
+  assert.match(chat, /<AvatarAnimado estado=\{estadoAvatar\}/);
+  assert.match(chat, /useEstadoDoAvatar\(\{ aberto: open, carregando: chat\.loading, ultimaMensagem \}\)/);
+  const hook = readFileSync("client/src/hooks/useEstadoDoAvatar.ts", "utf8");
+  assert.match(hook, /\/api\/campaigns\/generation-activity/);
+  assert.match(hook, /pensando: carregando \|\| servidorGerando/);
+  assert.match(hook, /por\("acenando"/);
+  assert.match(hook, /duracaoDaFala\(r\.texto\)/);
+});

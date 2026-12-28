@@ -63,3 +63,25 @@ export function fonteParaPrecarregar(videos: Partial<Record<EstadoDoAvatar, stri
   const src = videos[prox] || null;
   return src && src !== videos[estado] ? src : null;
 }
+
+export interface MensagemDoAvatar { role: string; content?: string; campanha?: unknown }
+
+/**
+ * O assistente acabou de responder? Só conta a virada do carregamento (true -> false) com resposta do assistente
+ * por último. Restaurar o histórico ou abrir o chat não dispara fala nem comemoração.
+ */
+export function respostaChegou(eraCarregando: boolean, carregando: boolean, ultima: MensagemDoAvatar | undefined | null):
+  { fala: boolean; texto: string; campanhaPronta: boolean } {
+  const virou = eraCarregando && !carregando;
+  if (!virou || !ultima || ultima.role !== "assistant") return { fala: false, texto: "", campanhaPronta: false };
+  return { fala: true, texto: String(ultima.content || ""), campanhaPronta: !!ultima.campanha };
+}
+
+/**
+ * Campanha ficou pronta pelo estado do servidor? Compara o horário da última conclusão com o visto antes.
+ * A primeira leitura (anterior === undefined) só serve de base: campanha antiga não comemora ao abrir o chat.
+ */
+export function campanhaFicouPronta(anterior: number | null | undefined, atual: number | null | undefined): boolean {
+  if (anterior === undefined) return false;
+  return typeof atual === "number" && atual > (anterior ?? 0);
+}
