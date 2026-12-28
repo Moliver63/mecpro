@@ -58,7 +58,9 @@ test("estado: geracao nova nao e sobrescrita por resultado atrasado da anterior;
 test("CampaignBuilder: erro definitivo nao dispara polling e o polling consulta o estado do servidor", () => {
   const tela = readFileSync(new URL("../../client/src/pages/CampaignBuilder.tsx", import.meta.url), "utf8");
   assert.match(tela, /erroDaGeracaoRef\.current !== "definitivo"/);
-  assert.match(tela, /generation-status/);
+  // A consulta ao estado do servidor foi extraida para client/src/lib/desfechoDaGeracao.ts (auditoria 28/12, 2c).
+  assert.match(tela, /consultarDesfecho\(busca, projectId, afterTs/);
+  assert.match(readFileSync(new URL("../../client/src/lib/desfechoDaGeracao.ts", import.meta.url), "utf8"), /generation-status/);
   assert.doesNotMatch(tela, /pollForCampaign/);
   const rota = readFileSync(new URL("../_core/router.ts", import.meta.url), "utf8");
   assert.match(rota, /MENSAGEM_DE_ERRO_DE_GERACAO\[codigo\]/);
