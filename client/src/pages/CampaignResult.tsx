@@ -35,7 +35,7 @@ import {
 } from "@/lib/placementGuidance";
 import { isRedundantHookText } from "../../../shared/campaignCopyQuality";
 import { leadsDoTexto, roiEmTexto, formatarInteiro } from "../../../shared/roiEstimado";
-import { exemploDoGlossario, sanearMetricas, cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
+import { exemploDoGlossario, kpiComLeadsDaCampanha, leadsDaCampanha, sanearMetricas, cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
 
 const BR_STATE_OPTIONS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 const COUNTRY_OPTIONS = [
@@ -2201,7 +2201,7 @@ export default function CampaignResult() {
         const cplCard = cartaoDoResumo(metrics, "cpl");
         const ctrCard = cartaoDoResumo(metrics, "ctr");
         const leadsCard = cartaoDoResumo(metrics, "leads");
-        const cpl = cplCard.bruto, ctr = ctrCard.bruto, leads = leadsCard.bruto;
+        const cpl = cplCard.bruto, ctr = ctrCard.bruto, leads = leadsCard.numero ?? leadsCard.bruto;
         const budget = totalDoPeriodoDaCampanha(c)?.total || 0;
 
         const getStatus = (type: string, val: any) => {
@@ -2992,7 +2992,7 @@ export default function CampaignResult() {
                 kpis: [
                   { label: "CPL final",     valor: String(metricaBruta(metrics, "cpl") ?? "< R$ 30") },
                   { label: "ROI geral",     valor: objective === "sales" ? "> 3x" : "Engajamento" },
-                  { label: "Leads totais",  valor: `${Math.round(budgetMonthly / 25)}+ leads` },
+                  { label: "Leads totais",  valor: leadsDaCampanha(metrics) != null ? `${leadsDaCampanha(metrics)} leads/mês` : "—" },
                 ],
                 decisao: "Relatório completo + definição de budget para próximo mês",
                 cor: "#b45309", bg: "#fffbeb",
@@ -3007,7 +3007,7 @@ export default function CampaignResult() {
                 dias: realStep.week || realStep.day || configs[i]?.dias,
                 orcamento: realStep.budget,
                 acoes: [realStep.action || realStep.description || ""].filter(Boolean),
-                kpis: [{ label: "KPI", valor: realStep.kpi }],
+                kpis: [{ label: "KPI", valor: kpiComLeadsDaCampanha(realStep.kpi, leadsDaCampanha(metrics)) }],
                 decisao: realStep.decision || configs[i]?.decisao || "",
                 cor: configs[i]?.cor || "#1e40af",
                 bg: configs[i]?.bg || "#eff6ff",
@@ -3195,7 +3195,7 @@ export default function CampaignResult() {
         const niche = (clientProfile as any)?.niche || "";
         const budget = (clientProfile as any)?.monthlyBudget || null;
         const ctrRaw = metricaTexto(metrics, "ctr");
-        const leadsRaw = metricaTexto(metrics, "leads");
+        const leadsRaw = leadsDaCampanha(metrics);
         const actionPlan = buildActionPlan(ctrRaw, plan, hooks, abTests, creativeList);
         const ctrDiag = diagnoseCTR(ctrRaw);
         const cpcDiag = diagnoseCPC(metricaTexto(metrics, "cpc"), niche);
