@@ -8,6 +8,7 @@ import { callOpenRouterFallback, OPENROUTER_FALLBACK_MODEL } from "./openRouterF
 import { urlDoCliente, urlDoClienteComMetodo } from "./googleAdsApi";
 import { GeminiCredentialHealth, redactProviderSecrets } from "./providerSafety";
 import { sanearMetricas, numeroDaMetrica } from "../shared/campaignMetrics";
+import { publicoDoSegmento } from "../shared/publicoPorSegmento";
 import { ajustarFormatoSemVideo } from "../shared/avisosDoCriativo";
 import { gerarComUmaRetentativa, limparFalhaDeImagem, marcarFalhaDeImagem } from "./imagemDoCriativo";
 import { logTokens, estimateTokens } from "./tokenTelemetry";
@@ -8270,7 +8271,7 @@ REGRAS CRÍTICAS:
 Gere JSON com:
 - strategy: estrategia baseada nos diferenciais do cliente
 - campaignName: string
-- adSets: array {name, audience, budget(%), objective, funnelStage}
+- adSets: array {name, audience, budget(%), objective, funnelStage}. O texto de audience segue o segmento do cliente: carrinho e checkout só em loja e infoproduto; em imóveis e serviços use visitou a página, clicou no WhatsApp, pediu informações.
   REGRA adSets: name deve refletir o produto "${p?.companyName}" — ex: "TOF_${productSlug}_Interesse", "MOF_Remarketing_${productSlug}"
   PROIBIDO: nomes genéricos como "TOF_InteressesFin", "AppBancario" que não relacionam ao produto
 - creatives: EXATAMENTE ${effectiveNumCreatives} itens com copies COMPLETAMENTE DIFERENTES entre si
@@ -8549,7 +8550,11 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
 
   // Persist the audited content, not the original conflicting metadata.
   creatives = JSON.stringify(conteudoAuditado.slice(0, -1));
-  adSets = JSON.stringify(conteudoAuditado[conteudoAuditado.length - 1].adSets);
+  // Publico segue o segmento do perfil: sem "carrinho"/"checkout" onde nao ha carrinho (teste 28/12, campanha 839).
+  adSets = JSON.stringify(
+    ((conteudoAuditado[conteudoAuditado.length - 1].adSets as any[]) || []).map((a: any) =>
+      a && typeof a.audience === "string" ? { ...a, audience: publicoDoSegmento(a.audience, resolvedSegment) } : a),
+  );
 
   // Revisao final 23/11: a soma dos conjuntos so era conferida na publicacao. Aqui o
   // rascunho ja nasce coerente: se os conjuntos divergem do diario aprovado, o diario
