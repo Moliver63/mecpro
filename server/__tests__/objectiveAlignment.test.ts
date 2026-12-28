@@ -10,7 +10,7 @@ test("generation serializes audited objectives before saving", () => {
   const end = source.indexOf("const campaign = await db.createCampaign", start);
   const audited = source.slice(start, end);
   assert.match(audited, /creatives = JSON.stringify\(conteudoAuditado.slice\(0, -1\)\)/);
-  assert.match(audited, /adSets = JSON.stringify\(conteudoAuditado\[conteudoAuditado.length - 1\].adSets\)/);
+  assert.match(audited, /adSets = JSON.stringify\(\s*\(\(conteudoAuditado\[conteudoAuditado.length - 1\].adSets as any\[\]\)/);
   assert.ok(audited.indexOf('factValidation.status === "failed"') < audited.indexOf("creatives = JSON.stringify"));
 });
 

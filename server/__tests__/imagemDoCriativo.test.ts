@@ -51,6 +51,12 @@ test("839: 3 cards com imagem e o card 3 sem nada bloqueia a publicacao apontand
   assert.equal(r.ok, false);
 });
 
+test("card antigo sem midia, sem marca de falha, nao bloqueia (comportamento da 817 preservado)", () => {
+  const ok = { feedImageUrl: "https://res.cloudinary.com/x/a.jpg" };
+  const r = pendenciasLocaisParaPublicar(campanha([ok, { headline: "sem midia" }]));
+  assert.equal((r.pendencias || []).some((x) => x.tipo === "sem_imagem"), false);
+});
+
 test("todos com imagem: nenhuma pendencia de imagem", () => {
   const ok = { feedImageUrl: "https://res.cloudinary.com/x/a.jpg" };
   const r = pendenciasLocaisParaPublicar(campanha([ok, ok]));

@@ -189,7 +189,9 @@ export function pendenciasLocaisParaPublicar(campaign: any): PendenciaDePublicac
 
   // Card sem imagem nem video (geracao falhou duas vezes, teste 28/12, campanha 839, card 3): bloqueia a publicacao
   // dele, mesmo que os outros tenham midia. Sem isso a campanha subia com um card vazio.
-  const semMidia = temMidia ? criativosSemMidia(creatives) : [];
+  // So os cards MARCADOS por falha de geracao (`imageFailed`): campanhas antigas com card sem midia seguem como antes
+  // (a publicacao escolhe os cards que tem midia; ver campanha 817).
+  const semMidia = criativosSemMidia(creatives).filter((i) => creatives[i]?.imageFailed === true);
   if (semMidia.length) {
     pendencias.push({
       tipo: "sem_imagem", criativos: semMidia, acao: "enviar_imagem",
