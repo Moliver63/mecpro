@@ -1,3 +1,4 @@
+import { rotuloDeCta } from "~shared/ctaLabels";
 // competitorCards.tsx — Componentes de card/status
 import { useState, useEffect, useRef } from "react";
 import { sourceBadge, formatDate, copyToClipboard, detectLayer } from "./competitorHelpers";
@@ -151,7 +152,7 @@ export function AdDetailModal({ ad, onClose }: { ad: any; onClose: () => void })
   const fullText = [
     ad.headline && `**Headline:** ${ad.headline}`,
     ad.bodyText  && `**Copy:** ${ad.bodyText}`,
-    ad.cta       && `**CTA:** ${ad.cta}`,
+    ad.cta       && `**CTA:** ${rotuloDeCta(ad.cta)}`,
     ad.adType    && `**Formato:** ${ad.adType}`,
   ].filter(Boolean).join("\n\n");
 
@@ -212,7 +213,7 @@ export function AdDetailModal({ ad, onClose }: { ad: any; onClose: () => void })
             <span style={{ fontSize: 16 }}>👆</span>
             <div>
               <p style={{ fontSize: 11, fontWeight: 700, color: "#1e40af", margin: 0, marginBottom: 2 }}>CTA</p>
-              <p style={{ fontSize: 14, fontWeight: 700, color: "#1d4ed8", margin: 0 }}>{ad.cta}</p>
+              <p style={{ fontSize: 14, fontWeight: 700, color: "#1d4ed8", margin: 0 }}>{rotuloDeCta(ad.cta)}</p>
             </div>
           </div>
         )}
@@ -343,7 +344,7 @@ export function AdCard({ ad, onClick }: { ad: any; onClick: () => any; [key: str
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           {ad.cta && (
             <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 10px", borderRadius: 20, background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe" }}>
-              👆 {ad.cta}
+              👆 {rotuloDeCta(ad.cta)}
             </span>
           )}
           {/* Badge verificável */}

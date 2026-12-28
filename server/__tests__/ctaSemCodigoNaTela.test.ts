@@ -48,3 +48,23 @@ test("todo CTA de todas as listas das telas vira rotulo em portugues, sem codigo
   }
   assert.equal(rotuloDeCta("CODIGO_NOVO_QUE_NAO_EXISTE"), "Codigo novo que nao existe");
 });
+
+test("campanha 837: os CTAs dos criativos prontos saem em portugues, sem codigo e sem caixa alta", async () => {
+  const { ctaParaExibir } = await import("../../shared/textoExibido");
+  const esperado: Record<string, string> = {
+    AGENDAR_VISITA: "Agendar visita",
+    FALAR_COM_CORRETOR: "Falar com um corretor",
+    "QUERO CONHECER OS APARTAMENTOS": "Quero conhecer os apartamentos",
+  };
+  for (const [codigo, rotulo] of Object.entries(esperado)) {
+    const r = ctaParaExibir(codigo, "leads");
+    assert.equal(r, rotulo, codigo);
+    assert.doesNotMatch(r, /_/);
+  }
+});
+
+test("telas de criativos e concorrentes nao renderizam .cta cru", () => {
+  const cru = /\{\s*(?:cr|ad|sc|creative)\.cta\s*\}|\?\? cr\.cta \?\? ""|\$\{sc\.cta\}|\$\{ad\.cta\}/;
+  const culpados = fontes.filter((f) => /CampaignResult|competitorCards/.test(f.p) && cru.test(f.t)).map((f) => f.p);
+  assert.deepEqual(culpados, []);
+});

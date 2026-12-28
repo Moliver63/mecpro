@@ -113,3 +113,34 @@ test("a lista atravessa o turno, e turnos distintos nao se contaminam", async ()
   assert.equal(a, 12);
   assert.equal(b, 2, "o segundo turno nao recebeu os 12 do primeiro");
 });
+
+import { corrigirAfirmacaoDeSemProjetos, afirmaQueNaoHaProjetos } from "../chatProjectReply";
+import { readFileSync as lerArquivo } from "node:fs";
+import assert2 from "node:assert/strict";
+import { test as teste } from "node:test";
+
+teste("projeto 130: 'nao ha projetos' dito a quem tem projetos vira a lista real", () => {
+  const reais = [{ id: 130, name: "TESTE AUDITORIA 27DEZ" }, { id: 5, name: "Morebem" }];
+  for (const frase of ["Não há projetos na sua conta.", "Você ainda não tem projetos cadastrados.", "Nenhum projeto encontrado.", "Não encontrei projetos na conta."]) {
+    const r = corrigirAfirmacaoDeSemProjetos(frase, reais);
+    assert2.match(r, /TESTE AUDITORIA 27DEZ/, frase);
+    assert2.match(r, /2 projetos/);
+  }
+});
+teste("sem projetos reais, ou frase que nao afirma lista vazia: texto intacto", () => {
+  assert2.equal(corrigirAfirmacaoDeSemProjetos("Não há projetos na sua conta.", []), "Não há projetos na sua conta.");
+  for (const frase of ["Não encontrei o projeto Notting Hill, quer criar?", "Seus projetos: A e B.", "Vamos criar o primeiro projeto?"]) {
+    assert2.equal(afirmaQueNaoHaProjetos(frase), false, frase);
+    assert2.equal(corrigirAfirmacaoDeSemProjetos(frase, [{ name: "A" }]), frase);
+  }
+});
+teste("lista longa: mostra 10 e diz quantos faltam", () => {
+  const muitos = Array.from({ length: 13 }, (_, i) => ({ name: `P${i + 1}` }));
+  const r = corrigirAfirmacaoDeSemProjetos("Nenhum projeto na conta.", muitos);
+  assert2.match(r, /13 projetos/); assert2.match(r, /E mais 3/); assert2.doesNotMatch(r, /P11/);
+});
+teste("fiacao: o chat aplica a trava com os projetos do proprio usuario", () => {
+  const s = lerArquivo("server/chat.ts", "utf8");
+  assert2.match(s, /afirmaQueNaoHaProjetos\(resultado\.resposta\)/);
+  assert2.match(s, /db\.getProjectsByUserId\(userId\)\.catch/);
+});

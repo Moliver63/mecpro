@@ -34,7 +34,8 @@ import {
   type PlacementType as GuidancePlacementType,
 } from "@/lib/placementGuidance";
 import { isRedundantHookText } from "../../../shared/campaignCopyQuality";
-import { cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
+import { leadsDoTexto, roiEmTexto, formatarInteiro } from "../../../shared/roiEstimado";
+import { sanearMetricas, cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
 
 const BR_STATE_OPTIONS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 const COUNTRY_OPTIONS = [
@@ -1354,7 +1355,9 @@ export default function CampaignResult() {
   const targetingConfig = extra?.targetingConfig || null;
   const leadFormDraft = extra?.leadFormDraft || null;
   const publishPreferences = extra?.publishPreferences || null;
-  const metrics      = extra?.metrics      || null;
+  const metricasSaneadas = sanearMetricas(extra?.metrics || null);
+  const metrics      = metricasSaneadas.metrics;
+  const avisosDeMetrica = metricasSaneadas.avisos;
   const glossary     = extra?.glossary     || null;
   const suggestedName = extra?.campaignName || null;
   const hooks        = extra?.hooks        || null;
@@ -1422,7 +1425,7 @@ export default function CampaignResult() {
     const conv   = conversionRates[cat];
     const comm   = commissions[cat];
 
-    const leads = parseInt(String(leadsPerMonth || "0").replace(/\D/g, "")) || 0;
+    const leads = leadsDoTexto(leadsPerMonth) ?? 0;
     if (!leads || !budget) return null;
 
     const salesPerMonth   = leads * conv;
@@ -1433,10 +1436,10 @@ export default function CampaignResult() {
     return {
       ticketEstimado: ticket,
       valorPorLead:   Math.round(valorPorLead),
-      roiPotencial:   roiMultiplier >= 1 ? `${roiMultiplier.toFixed(1)}x` : `${Math.round(roiMultiplier * 100)}%`,
+      roiPotencial:   roiEmTexto(roiMultiplier) ?? "Sem estimativa",
       insight: isImoveis
-        ? `Ticket médio estimado R$ ${ticket.toLocaleString("pt-BR")}. Com ${leads} leads/mês e taxa de conversão ${conv * 100}%, cada lead pode valer até R$ ${Math.round(valorPorLead).toLocaleString("pt-BR")} em comissão.`
-        : `Com ${leads} leads/mês e conversão de ${conv * 100}%, retorno potencial de R$ ${Math.round(revenuePerMonth).toLocaleString("pt-BR")}/mês sobre budget de R$ ${budget?.toLocaleString("pt-BR")}.`,
+        ? `Ticket médio estimado R$ ${ticket.toLocaleString("pt-BR")}. Com ${formatarInteiro(leads)} leads/mês e taxa de conversão ${conv * 100}%, cada lead pode valer até R$ ${Math.round(valorPorLead).toLocaleString("pt-BR")} em comissão.`
+        : `Com ${formatarInteiro(leads)} leads/mês e conversão de ${conv * 100}%, retorno potencial de R$ ${Math.round(revenuePerMonth).toLocaleString("pt-BR")}/mês sobre budget de R$ ${budget?.toLocaleString("pt-BR")}.`,
     };
   }
 
@@ -2514,7 +2517,7 @@ export default function CampaignResult() {
                     </div>
                     <div>
                       <label style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>CTA</label>
-                      <input value={editDraft.cta ?? cr.cta ?? ""} onChange={e => setEditDraft((d: any) => ({ ...d, cta: e.target.value }))}
+                      <input value={editDraft.cta ?? ctaParaExibir(cr.cta, (campaign as any)?.objective)} onChange={e => setEditDraft((d: any) => ({ ...d, cta: e.target.value }))}
                         placeholder="Botão de ação (ex: Saiba Mais)" className="input input-sm w-full" />
                     </div>
                     <div>
@@ -3180,6 +3183,13 @@ export default function CampaignResult() {
       })()}
 
 
+      {avisosDeMetrica.length > 0 && (
+        <div role="alert" style={{ marginBottom: 16, padding: "10px 14px", borderRadius: 10, background: "#fffbeb", border: "1px solid #fcd34d", fontSize: 13, color: "#92400e" }}>
+          {avisosDeMetrica.map(a => <div key={a}>{a}</div>)}
+          <div style={{ marginTop: 4, opacity: .8 }}>As estimativas dessa campanha vieram inconsistentes. Gere de novo ou use os dados reais depois de publicar.</div>
+        </div>
+      )}
+
       {/* ════ BLOCO DE DECISÃO: O QUE FAZER AGORA ════ */}
       {(() => {
         const niche = (clientProfile as any)?.niche || "";
@@ -3512,7 +3522,7 @@ export default function CampaignResult() {
 
 ${sc.body}
 
-${sc.cta}`); }}
+${ctaParaExibir(sc.cta, (campaign as any)?.objective)}`); }}
                       style={{ fontSize: 10, background: "#ede9fe", color: "#6d28d9", border: "none", borderRadius: 6, padding: "3px 8px", cursor: "pointer", fontWeight: 700 }}>
                       📋 Copiar
                     </button>

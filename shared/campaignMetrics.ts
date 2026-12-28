@@ -63,3 +63,37 @@ export function cartaoDoResumo(metrics: unknown, chave: "cpl" | "ctr" | "leads")
   if (chave === "ctr") return { texto: `${numero.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`, numero, bruto };
   return { texto: String(Math.round(numero)), numero, bruto };
 }
+
+/**
+ * Faixas plausiveis das metricas ESTIMADAS (auditoria 28/12, campanha 837: CPC R$ 211,74 com CPL R$ 75).
+ * Fora da faixa, ou com CPC maior que o CPL (um lead exige ao menos um clique), o valor NAO e mostrado:
+ * a tela cai em "—" e a campanha ganha um aviso, em vez de exibir um numero que o cliente nao deveria acreditar.
+ */
+export const FAIXA_PLAUSIVEL = {
+  cpc: { min: 0.05, max: 30 },     // R$
+  cpl: { min: 0.5, max: 2000 },    // R$
+  cpm: { min: 1, max: 300 },       // R$
+  ctr: { min: 0.1, max: 25 },      // %
+} as const;
+
+export interface MetricasSaneadas { metrics: any; avisos: string[] }
+
+/** Copia de `metrics` sem os valores implausiveis, e a lista de avisos (texto fixo, sem dado cru). */
+export function sanearMetricas(metrics: unknown): MetricasSaneadas {
+  if (!metrics || typeof metrics !== "object") return { metrics: (metrics as any) ?? null, avisos: [] };
+  const copia: Record<string, unknown> = { ...(metrics as Record<string, unknown>) };
+  const avisos: string[] = [];
+  const remover = (chave: ChaveDeMetrica) => { for (const n of ALIASES[chave]) delete copia[n]; };
+  for (const chave of ["cpc", "cpl", "cpm", "ctr"] as const) {
+    const n = metricaNumerica(copia, chave);
+    if (n == null) continue;
+    const f = FAIXA_PLAUSIVEL[chave];
+    if (n < f.min || n > f.max) { remover(chave); avisos.push(`${ROTULO_DA_METRICA[chave]} estimado fora da faixa plausível e não exibido.`); }
+  }
+  const cpc = metricaNumerica(copia, "cpc"), cpl = metricaNumerica(copia, "cpl");
+  if (cpc != null && cpl != null && cpc > cpl) {
+    remover("cpc"); remover("cpl");
+    avisos.push("CPC maior que o CPL é impossível (todo lead exige um clique); CPC e CPL estimados não exibidos.");
+  }
+  return { metrics: copia, avisos };
+}
