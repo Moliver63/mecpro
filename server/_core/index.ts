@@ -202,6 +202,13 @@ const app = express();
 // ── MECPro Public REST API v1 ──────────────────────────────────────────────
 app.use('/api/v1', publicApiRouter);
 
+// GET /api/campaigns/generation-clock — hora do SERVIDOR. O cliente usa como "desde" do polling, para o
+// relogio errado do navegador nao esconder (ou inventar) o estado da geracao. Sem dados do usuario.
+app.get('/api/campaigns/generation-clock', (_req: any, res: any) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ agora: Date.now() });
+});
+
 // GET /api/campaigns/generation-status — estado real da geracao (gerando | concluida | erro) por projeto.
 // Usado pelo cliente depois de um timeout; so devolve codigo fechado e mensagem fixa.
 app.get('/api/campaigns/generation-status', async (req: any, res: any) => {

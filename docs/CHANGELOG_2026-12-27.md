@@ -156,3 +156,10 @@ Pendentes (decisao do Michel ou fora do escopo):
 - Já existiam: cadeia de provedores do chat com fallback (Gemini → Cloudflare → DeepSeek → Groq → OpenRouter), a geração de campanha com fallback (DeepSeek → Groq → Genspark → Claude → OpenRouter) e o estado de Configurações calculado por configuração, pausa e última tentativa (não mais "Ativo" fixo).
 - Lacuna fechada: o estado só enxergava as tentativas do CHAT. Se a geração esgotava todos os provedores, o painel seguia "Ativo". Agora a geração que não encontra nenhum provedor marca todos como falha recente (`anotarFalhaTotalDaGeracao`) e o painel mostra "fora do ar"; quando uma geração volta a responder, só a falha que ela própria marcou é desfeita e a falha anterior do chat volta. Nada de mensagem de erro ou chave é guardado.
 - Limite: não há sondagem ativa ("ping") dos provedores: o estado vem de tentativas reais (janela de 15 min) e de configuração. Uma sondagem periódica gasta cota; só faço se você pedir.
+
+## P0-6 lacunas: geração nunca falha em silêncio
+- `acompanharGeracao` (server/generationStatus.ts) substitui o rastreio solto do `campaigns.generate`: rejeição sempre registra o erro e LOGA a causa (inclusive quando o timeout de 55s já respondeu ao cliente); resolver sem campanha ("0 campanhas") vira erro `SEM_CAMPANHA` com mensagem fixa e log.
+- Limite de 20 chamadas de IA: novo código `ROTEIRO_LIMITE`; o usuário vê o limite e os cards sem roteiro (só números reconstruídos de um padrão fechado; texto cru continua proibido). Corrige defeito do commit c4895e2, em que a mensagem seria trocada pela genérica.
+- Relógio: `GET /api/campaigns/generation-clock`; o polling usa a hora do servidor como "desde" (cai no relógio local se a rede falhar).
+- Limite conhecido: o estado da geração fica em memória (perde com reinício/várias instâncias; aí o cliente cai no "existe campanha nova?"). Persistir em banco exige tabela nova, não aprovada. DECISÃO DO MICHEL se quiser.
+- Testes: `geracaoNuncaSilenciosa.test.ts` (5).

@@ -10,12 +10,12 @@
  * (o cliente cai no fallback antigo de /api/campaigns/latest). Guarda so
  * codigo fechado e id da campanha, nunca texto de erro.
  */
-import { classificarErroDeGeracao, MENSAGEM_DE_ERRO_DE_GERACAO, type CodigoDeErroDeGeracao } from "../shared/generationErrors";
+import { classificarErroDeGeracao, detalheSeguroDoErro, ERRO_GERACAO_SEM_CAMPANHA, MENSAGEM_DE_ERRO_DE_GERACAO, type CodigoDeErroDeGeracao } from "../shared/generationErrors";
 
 export type EstadoDaGeracao =
   | { estado: "gerando"; iniciadoEm: number }
   | { estado: "concluida"; iniciadoEm: number; campaignId: number }
-  | { estado: "erro"; iniciadoEm: number; codigo: CodigoDeErroDeGeracao };
+  | { estado: "erro"; iniciadoEm: number; codigo: CodigoDeErroDeGeracao; detalhe?: string };
 
 const registro = new Map<string, EstadoDaGeracao>();
 const VALIDADE_MS = 30 * 60_000;
@@ -40,14 +40,42 @@ export function falharGeracao(userId: number, projectId: number, iniciadoEm: num
   let codigo = classificarErroDeGeracao(erro);
   if (codigo === "TIMEOUT") codigo = "DESCONHECIDO"; // demora de rede nao e falha definitiva da geracao em si
   const atual = registro.get(chave(userId, projectId));
-  if (!atual || atual.iniciadoEm === iniciadoEm) registro.set(chave(userId, projectId), { estado: "erro", iniciadoEm, codigo });
+  if (!atual || atual.iniciadoEm === iniciadoEm) registro.set(chave(userId, projectId), { estado: "erro", iniciadoEm, codigo, ...(detalheSeguroDoErro(erro) ? { detalhe: detalheSeguroDoErro(erro)! } : {}) });
   return codigo;
 }
 export function lerGeracao(userId: number, projectId: number, desde = 0, agora = Date.now()) {
   const v = registro.get(chave(userId, projectId));
   if (!v || v.iniciadoEm < desde || agora - v.iniciadoEm > VALIDADE_MS) return null;
-  if (v.estado === "erro") return { estado: "erro" as const, codigo: v.codigo, mensagem: MENSAGEM_DE_ERRO_DE_GERACAO[v.codigo] };
+  if (v.estado === "erro") return { estado: "erro" as const, codigo: v.codigo, mensagem: v.detalhe ?? MENSAGEM_DE_ERRO_DE_GERACAO[v.codigo] };
   if (v.estado === "concluida") return { estado: "concluida" as const, campaignId: v.campaignId };
   return { estado: "gerando" as const };
 }
+export interface LogDeGeracao { error: (area: string, msg: string, dados?: Record<string, unknown>) => void }
+
+/**
+ * Acompanha a promessa da geracao ate o fim, DECIDIDA ou nao pelo timeout da requisicao (P0-6):
+ *  - rejeitou: registra o estado de erro e LOGA a causa (antes, com a corrida perdida para o timeout, ninguem logava);
+ *  - resolveu sem campanha: vira erro SEM_CAMPANHA, com log (antes: "0 campanhas geradas" sem mensagem nem log);
+ *  - resolveu com campanha: registra concluida.
+ * Devolve uma promessa que rejeita nos dois casos de erro; o log nunca leva a mensagem crua alem de 300 caracteres.
+ */
+export function acompanharGeracao<T extends { id?: unknown } | null | undefined>(
+  userId: number, projectId: number, iniciadoEm: number, promessa: Promise<T>, log: LogDeGeracao,
+): Promise<T> {
+  return promessa.then(
+    (c) => {
+      if (c && c.id) { concluirGeracao(userId, projectId, iniciadoEm, Number(c.id)); return c; }
+      const erro = new Error(`${ERRO_GERACAO_SEM_CAMPANHA}: a geracao terminou sem devolver campanha`);
+      falharGeracao(userId, projectId, iniciadoEm, erro);
+      log.error("ai", "Geração terminou sem criar campanha", { userId, projectId, codigo: "SEM_CAMPANHA" });
+      throw erro;
+    },
+    (e) => {
+      const codigo = falharGeracao(userId, projectId, iniciadoEm, e);
+      log.error("ai", "Geração de campanha falhou", { userId, projectId, codigo, erro: String((e as any)?.message ?? e ?? "").slice(0, 300) });
+      throw e;
+    },
+  );
+}
+
 export function _limparParaTeste() { registro.clear(); }

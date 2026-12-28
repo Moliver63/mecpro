@@ -292,6 +292,15 @@ export default function CampaignBuilder() {
   // (gerando | concluida | erro) e so cai em "existe campanha nova?" quando o
   // servidor nao tem registro (reinicio, outra instancia).
   // Retorno: "concluida" (redirect feito) | "erro" (mensagem ja exibida) | "sem_resposta".
+  async function horaDoServidor(): Promise<number> {
+    try {
+      const r = await fetch("/api/campaigns/generation-clock", { cache: "no-store" });
+      const j = await r.json();
+      if (r.ok && Number.isFinite(j?.agora)) return Number(j.agora);
+    } catch { /* sem rede: cai no relogio local */ }
+    return Date.now();
+  }
+
   async function pollForGeneration(afterTs: number, retries = 12): Promise<"concluida" | "erro" | "sem_resposta"> {
     // 12 tentativas × 3-5s = ~54s
     for (let i = 0; i < retries; i++) {
@@ -336,7 +345,8 @@ export default function CampaignBuilder() {
       return;
     }
 
-    const startTs = Date.now();
+    // Hora do servidor (o relogio do navegador pode estar errado e esconder o estado da geracao).
+    const startTs = await horaDoServidor();
     erroDaGeracaoRef.current = null;
     const result = await executeGenerate({
       projectId,

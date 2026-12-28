@@ -3679,13 +3679,10 @@ const campaignsRouter = router({
 
       // Estado real da geracao: o cliente consulta apos timeout (generationStatus).
       // A geracao continua no servidor mesmo quando a requisicao estoura o tempo.
-      const { iniciarGeracao, concluirGeracao, falharGeracao } = await import("../generationStatus");
-      const { classificarErroDeGeracao, MENSAGEM_DE_ERRO_DE_GERACAO } = await import("../../shared/generationErrors");
+      const { iniciarGeracao, acompanharGeracao } = await import("../generationStatus");
+      const { classificarErroDeGeracao, detalheSeguroDoErro, MENSAGEM_DE_ERRO_DE_GERACAO } = await import("../../shared/generationErrors");
       const iniciadoEm = iniciarGeracao(ctx.user.id, input.projectId);
-      const acompanhada = campaignPromise.then(
-        (c: any) => { if (c?.id) concluirGeracao(ctx.user.id, input.projectId, iniciadoEm, Number(c.id)); return c; },
-        (e: any) => { falharGeracao(ctx.user.id, input.projectId, iniciadoEm, e); throw e; },
-      );
+      const acompanhada = acompanharGeracao(ctx.user.id, input.projectId, iniciadoEm, campaignPromise, log as any);
       acompanhada.catch(() => {}); // evita unhandled rejection se a corrida ja foi decidida pelo timeout
 
       try {
@@ -3700,7 +3697,7 @@ const campaignsRouter = router({
         // Erro de not-null do perfil escapou de algum caminho: diz o campo, nunca o erro do banco.
         const doPerfil = e instanceof ErroDePerfil ? e.message : (await import("../../shared/profileValidation")).traduzirErroDeBancoDoPerfil(e);
         if (doPerfil) throw new TRPCError({ code: "PRECONDITION_FAILED", message: doPerfil });
-        throw new TRPCError({ code: codigo === "IA_INDISPONIVEL" ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: MENSAGEM_DE_ERRO_DE_GERACAO[codigo] });
+        throw new TRPCError({ code: codigo === "IA_INDISPONIVEL" ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: detalheSeguroDoErro(e) ?? MENSAGEM_DE_ERRO_DE_GERACAO[codigo] });
       }
     }),
 
