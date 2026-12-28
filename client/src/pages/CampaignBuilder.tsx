@@ -1,3 +1,4 @@
+import { ProgressoDaGeracao, useAndamentoDaGeracao } from "@/components/ProgressoDaGeracao";
 import { useState, useRef, useEffect } from "react";
 import { useSafeMutation } from "@/hooks/useSafeMutation";
 import { toast } from "sonner";
@@ -116,6 +117,7 @@ export default function CampaignBuilder() {
   const erroDaGeracaoRef = useRef<"demora" | "definitivo" | null>(null);
 
   // useSafeMutation — controla loading, redirect e unmount de forma segura
+  const [geracaoDesde, setGeracaoDesde] = useState(0);
   const { execute: executeGenerate, loading: generating } = useSafeMutation(
     (input: any) => generateMutation.mutateAsync(input),
     {
@@ -183,6 +185,7 @@ export default function CampaignBuilder() {
 
   const [step, setStep] = useState(1);
   const [showBuilderAudit, setShowBuilderAudit] = useState(false);
+  const andamentoGeracao = useAndamentoDaGeracao(projectId, geracaoDesde, generating);
   // generating e generatingRef substituídos por useSafeMutation
   const [matchResult, setMatchResult] = useState<any>(null);
   const [matching, setMatching] = useState(false);
@@ -347,6 +350,7 @@ export default function CampaignBuilder() {
 
     // Hora do servidor (o relogio do navegador pode estar errado e esconder o estado da geracao).
     const startTs = await horaDoServidor();
+    setGeracaoDesde(startTs);
     erroDaGeracaoRef.current = null;
     const result = await executeGenerate({
       projectId,
@@ -1759,6 +1763,7 @@ export default function CampaignBuilder() {
                           {generating || generateMutation.isPending ? "⏳ Gerando campanha..." : creationBlocked ? "⚠️ Ajuste o briefing" : "✨ Gerar com IA"}
                         </button>
                     }
+                    {(generating || generateMutation.isPending) && <ProgressoDaGeracao andamento={andamentoGeracao} />}
                   </div>
                 </div>
               </div>

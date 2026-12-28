@@ -1,6 +1,7 @@
 /**
  * Dashboard.tsx — Layout fluido com header rico e botão de promoção
  */
+import { EsqueletoDeCartoes } from "@/components/Esqueleto";
 import { useState, useEffect } from "react";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
@@ -309,7 +310,7 @@ export default function Dashboard() {
             {/* ABA: Projetos */}
             {activeTab === "projects" && (
               loadingProj ? (
-                <div style={{ padding: 40, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>Carregando...</div>
+                <div style={{ padding: 16 }}><EsqueletoDeCartoes quantidade={3} rotulo="Carregando projetos" /></div>
               ) : !projects?.length ? (
                 <div style={{ padding: "40px 24px", textAlign: "center" }}>
                   <div style={{ fontSize: 32, marginBottom: 12, opacity: 0.25 }}>◫</div>
@@ -350,7 +351,7 @@ export default function Dashboard() {
             {/* ABA: Campanhas */}
             {activeTab === "campaigns" && (
               loadingCamp ? (
-                <div style={{ padding: 40, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>Carregando campanhas...</div>
+                <div style={{ padding: 16 }}><EsqueletoDeCartoes quantidade={3} rotulo="Carregando campanhas" /></div>
               ) : !campList.length ? (
                 <div style={{ padding: "40px 24px", textAlign: "center" }}>
                   <div style={{ fontSize: 32, marginBottom: 12, opacity: 0.25 }}>▣</div>

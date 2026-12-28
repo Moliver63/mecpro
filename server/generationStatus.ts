@@ -10,10 +10,11 @@
  * (o cliente cai no fallback antigo de /api/campaigns/latest). Guarda so
  * codigo fechado e id da campanha, nunca texto de erro.
  */
+import { andamentoDaEtapa, ETAPAS_DA_GERACAO, type EtapaDaGeracao } from "../shared/generationStages";
 import { classificarErroDeGeracao, detalheSeguroDoErro, ERRO_GERACAO_SEM_CAMPANHA, MENSAGEM_DE_ERRO_DE_GERACAO, type CodigoDeErroDeGeracao } from "../shared/generationErrors";
 
 export type EstadoDaGeracao =
-  | { estado: "gerando"; iniciadoEm: number }
+  | { estado: "gerando"; iniciadoEm: number; etapa?: EtapaDaGeracao }
   | { estado: "concluida"; iniciadoEm: number; campaignId: number }
   | { estado: "erro"; iniciadoEm: number; codigo: CodigoDeErroDeGeracao; detalhe?: string };
 
@@ -29,6 +30,14 @@ export function iniciarGeracao(userId: number, projectId: number, agora = Date.n
   limparAntigos(agora);
   registro.set(chave(userId, projectId), { estado: "gerando", iniciadoEm: agora });
   return agora;
+}
+/** Marca a etapa atual. So avanca (ordem fixa) e so vale para a geracao que a iniciou. */
+export function registrarEtapa(userId: number, projectId: number, iniciadoEm: number, etapa: EtapaDaGeracao) {
+  const atual = registro.get(chave(userId, projectId));
+  if (!atual || atual.estado !== "gerando" || atual.iniciadoEm !== iniciadoEm) return;
+  const novo = ETAPAS_DA_GERACAO.indexOf(etapa);
+  const velho = atual.etapa ? ETAPAS_DA_GERACAO.indexOf(atual.etapa) : -1;
+  if (novo > velho) atual.etapa = etapa;
 }
 export function concluirGeracao(userId: number, projectId: number, iniciadoEm: number, campaignId: number) {
   const atual = registro.get(chave(userId, projectId));
@@ -48,7 +57,7 @@ export function lerGeracao(userId: number, projectId: number, desde = 0, agora =
   if (!v || v.iniciadoEm < desde || agora - v.iniciadoEm > VALIDADE_MS) return null;
   if (v.estado === "erro") return { estado: "erro" as const, codigo: v.codigo, mensagem: v.detalhe ?? MENSAGEM_DE_ERRO_DE_GERACAO[v.codigo] };
   if (v.estado === "concluida") return { estado: "concluida" as const, campaignId: v.campaignId };
-  return { estado: "gerando" as const };
+  return { estado: "gerando" as const, ...andamentoDaEtapa(v.etapa) };
 }
 export interface LogDeGeracao { error: (area: string, msg: string, dados?: Record<string, unknown>) => void }
 

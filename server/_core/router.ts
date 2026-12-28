@@ -3627,7 +3627,11 @@ const campaignsRouter = router({
       ].filter(Boolean).join(". ");
 
       // Timeout de 55s para evitar "Failed to fetch" no cliente
+      type EtapaDaGeracao = import("../../shared/generationStages").EtapaDaGeracao;
+      const { iniciarGeracao, acompanharGeracao, registrarEtapa } = await import("../generationStatus");
+      const iniciadoEm = iniciarGeracao(ctx.user.id, input.projectId);
       const campaignPromise = generateCampaign({
+        onEtapa:      (etapa: EtapaDaGeracao) => registrarEtapa(ctx.user.id, input.projectId, iniciadoEm, etapa),
         projectId:    input.projectId,
         userId:       ctx.user.id,
         name:         input.name,
@@ -3679,9 +3683,7 @@ const campaignsRouter = router({
 
       // Estado real da geracao: o cliente consulta apos timeout (generationStatus).
       // A geracao continua no servidor mesmo quando a requisicao estoura o tempo.
-      const { iniciarGeracao, acompanharGeracao } = await import("../generationStatus");
       const { classificarErroDeGeracao, detalheSeguroDoErro, MENSAGEM_DE_ERRO_DE_GERACAO } = await import("../../shared/generationErrors");
-      const iniciadoEm = iniciarGeracao(ctx.user.id, input.projectId);
       const acompanhada = acompanharGeracao(ctx.user.id, input.projectId, iniciadoEm, campaignPromise, log as any);
       acompanhada.catch(() => {}); // evita unhandled rejection se a corrida ja foi decidida pelo timeout
 

@@ -1,3 +1,4 @@
+import { Esqueleto } from "@/components/Esqueleto";
 import { useState } from "react";
 import BackButton from "@/components/BackButton";
 import { useLocation } from "wouter";
@@ -14,7 +15,7 @@ function McpConnectionStatus() {
     onSuccess: () => utils.admin.oauthConnectionStatus.invalidate(),
   });
 
-  if (isLoading) return null;
+  if (isLoading) return <div style={{ marginBottom: 12 }}><Esqueleto altura={14} largura={220} /><style>{"@keyframes esqueleto{0%{background-position:200% 0}100%{background-position:-200% 0}}"}</style></div>;
 
   if (!connection) {
     return (

@@ -6760,6 +6760,8 @@ export function applyAngleLabelsToFallbackCards(baseCards: any[], total: number)
 export async function generateCampaign(input: {
   projectId: number; userId?: number; name: string; objective: string;
   platform: string; budget: number; duration: number; extraContext?: string;
+  /** P2-1: avisa a etapa real da geracao (nunca recebe texto do usuario). */
+  onEtapa?: (etapa: "briefing" | "concorrentes" | "textos" | "criativos" | "salvando") => void;
   segment?: string;
   ageMin?: number; ageMax?: number; regions?: string[]; countries?: string[];
   locationMode?: "brasil" | "paises" | "raio"; geoCity?: string; geoRadius?: number;
@@ -6790,7 +6792,9 @@ export async function generateCampaign(input: {
     realImages: input.realImages?.length || 0,
   });
 
+  input.onEtapa?.("briefing");
   const clientProfile = await db.getClientProfile(input.projectId);
+  input.onEtapa?.("concorrentes");
   const competitors   = await db.getCompetitorsByProjectId(input.projectId);
   const marketAnalysis = await db.getMarketAnalysis(input.projectId);
 
@@ -8058,6 +8062,7 @@ ${creativeSlotInstructions}
   if (!strategy) {
   try {
     // ── Engine de copy selecionado pelo painel Admin ──────────────────────
+    input.onEtapa?.("textos");
     const copyEngine = getCopyEngine();
     let raw: string;
     // Resposta cresce com o número de criativos (cada um tem headline/copy/
@@ -8457,6 +8462,7 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
         skipAIGeneration: useEcoEngine,
         mediaFormat:    input.mediaFormat,
       };
+      input.onEtapa?.("criativos");
       const enrichedCreatives = await enrichCreativesWithScoresAndImages(parsedCreatives, contextoDeEnriquecimento);
       criativosDescartadosNaGeracao = contextoDeEnriquecimento.criativosDescartados || [];
       const variedCreatives = repairRepeatedCarouselCreatives(enrichedCreatives);
@@ -8647,6 +8653,7 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
     aiResponse = JSON.stringify({ factValidation });
   }
 
+  input.onEtapa?.("salvando");
   const campaign = await db.createCampaign({
     projectId: input.projectId,
     name: input.name,

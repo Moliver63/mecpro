@@ -163,3 +163,10 @@ Pendentes (decisao do Michel ou fora do escopo):
 - Relógio: `GET /api/campaigns/generation-clock`; o polling usa a hora do servidor como "desde" (cai no relógio local se a rede falhar).
 - Limite conhecido: o estado da geração fica em memória (perde com reinício/várias instâncias; aí o cliente cai no "existe campanha nova?"). Persistir em banco exige tabela nova, não aprovada. DECISÃO DO MICHEL se quiser.
 - Testes: `geracaoNuncaSilenciosa.test.ts` (5).
+
+## P2-1: lentidão (progresso real e carregamento progressivo)
+- Geração: `shared/generationStages.ts` define 5 etapas fixas (briefing, concorrentes, textos, criativos, salvando). `generateCampaign` avisa cada etapa por `onEtapa`; `registrarEtapa` só avança e só vale para a geração que a iniciou. `/api/campaigns/generation-status` devolve etapa, "Etapa x de y", rótulo e percentual (nunca 100% antes de concluir). `ProgressoDaGeracao` (barra + etapa) aparece abaixo do botão Gerar e consulta a cada 2,5 s.
+- Telas: `Esqueleto`/`EsqueletoDeCartoes` no lugar de "Carregando..." em Dashboard (projetos e campanhas), Projetos e Configurações (status da conexão MCP). O painel de saúde dos serviços já mostrava "Verificando..." por selo.
+- Limite: não é uma fila de jobs em banco (precisaria de tabela nova, não aprovada). O progresso vem do registro em memória do processo; sem registro, a barra mostra só "Iniciando a geração". DECISÃO DO MICHEL: fila persistente em banco se quiser sobreviver a reinício/várias instâncias.
+- Não verificado em ambiente real (projeto 128 / navegador): só tipos, build e testes.
+- Testes: `progressoDaGeracao.test.ts` (4).

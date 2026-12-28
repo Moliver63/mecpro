@@ -28,7 +28,7 @@ test("demora de rede e distinguida de erro definitivo", () => {
 test("estado da geracao: erro definitivo aparece como erro (cliente nao precisa esperar 60s)", () => {
   _limparParaTeste();
   const t = iniciarGeracao(1, 10, 1000);
-  assert.deepEqual(lerGeracao(1, 10, 0, 1500), { estado: "gerando" });
+  assert.equal((lerGeracao(1, 10, 0, 1500) as any)?.estado, "gerando");
   falharGeracao(1, 10, t, new Error("FACT_CONFLICT: preco"));
   const r: any = lerGeracao(1, 10, 0, 2000);
   assert.equal(r.estado, "erro");
@@ -50,7 +50,7 @@ test("estado: geracao nova nao e sobrescrita por resultado atrasado da anterior;
   const antiga = iniciarGeracao(1, 10, 1000);
   const nova = iniciarGeracao(1, 10, 5000);
   falharGeracao(1, 10, antiga, new Error("FACT_CONFLICT"));
-  assert.deepEqual(lerGeracao(1, 10, 0, 6000), { estado: "gerando" });
+  assert.equal((lerGeracao(1, 10, 0, 6000) as any)?.estado, "gerando");
   assert.equal(lerGeracao(1, 10, nova + 1, 6000), null);       // 'after' mais novo que o registro
   assert.equal(lerGeracao(1, 10, 0, nova + 31 * 60_000), null); // expirado
 });
