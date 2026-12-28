@@ -23,7 +23,7 @@
 import { probabilidadeDeSucesso } from "@/lib/probabilidadeDeSucesso";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
-import { rotuloDeCta, rotuloDeFormato, rotuloDeGatilho, humanizarCodigo } from "~shared/ctaLabels";
+import { ctaDaRecomendacao, rotuloDeFormato, rotuloDeGatilho, humanizarCodigo } from "~shared/ctaLabels";
 import { metricaOuNulo, rotuloDaFaixaDeOrcamento, explicarOrcamentoRecomendado } from "~shared/recommendationApply";
 
 interface Props {
@@ -35,6 +35,8 @@ interface Props {
   onApply?:  (rec: any) => void;
   /** Texto de sugestao (ex.: formato recomendado quando o usuario ja escolheu outro). Nao altera o formulario. */
   sugestao?: string | null;
+  /** CTA definido no perfil do cliente; vence a sugestao do aprendizado do segmento. */
+  ctaDoPerfil?: string | null;
 }
 
 const CONFIDENCE_COLOR: Record<string, string> = {
@@ -76,7 +78,7 @@ const DURATION_LABELS: Record<string, string> = {
   unknown: "Não definido",
 };
 
-export default function IntelligenceRecommendation({ platform, objective, niche, onApply, sugestao, orcamentoInformado }: Props) {
+export default function IntelligenceRecommendation({ platform, objective, niche, onApply, sugestao, orcamentoInformado, ctaDoPerfil }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [applied,  setApplied]  = useState(false);
 
@@ -171,7 +173,7 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
         {[
           { icon: FORMAT_ICONS[rec.recommendedFormat] || "🎯", label: "Formato sugerido", value: rotuloDeFormato(rec.recommendedFormat) },
           { icon: TRIGGER_ICONS[rec.recommendedTrigger] || "⚡", label: "Gatilho",  value: rotuloDeGatilho(rec.recommendedTrigger) },
-          { icon: "📣",                                           label: "Botão",     value: rotuloDeCta(rec.recommendedCta) },
+          { icon: "📣",                                           label: "Botão",     value: ctaDaRecomendacao(ctaDoPerfil, rec.recommendedCta) },
           { icon: "◈",                                           label: "Orçamento", value: rotuloDaFaixaDeOrcamento(rec.recommendedBudget) },
           { icon: "📅",                                           label: "Duração",   value: DURATION_LABELS[rec.recommendedDuration] || rec.recommendedDuration },
           { icon: "📍",                                           label: "Posicionamento", value: humanizarCodigo(rec.recommendedPlacement) },

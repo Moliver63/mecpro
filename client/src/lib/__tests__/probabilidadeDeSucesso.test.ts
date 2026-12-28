@@ -24,3 +24,14 @@ test("CTR ausente: deriva de CPM e CPC; sem base, continua em '—'", () => {
   assert.equal(ctrDerivado({ estimatedCPM: "R$ 500", estimatedCPC: "R$ 1" }), null);
   assert.equal(cartaoDoResumo({}, "ctr").texto, "—");
 });
+
+import { ctaDaRecomendacao } from "../../../../shared/ctaLabels";
+test("CTA do perfil vence a sugestao do aprendizado; sem perfil, vale a sugestao", () => {
+  assert.equal(ctaDaRecomendacao("AGENDAR_VISITA", "LEARN_MORE"), "Agendar visita");
+  assert.equal(ctaDaRecomendacao("Agendar visita", "LEARN_MORE"), "Agendar visita");
+  assert.equal(ctaDaRecomendacao("", "LEARN_MORE"), "Saiba mais");
+  assert.equal(ctaDaRecomendacao(null, "SHOP_NOW"), "Comprar agora");
+  const src = readFileSync("client/src/components/IntelligenceRecommendation.tsx", "utf8");
+  assert.match(src, /ctaDaRecomendacao\(ctaDoPerfil, rec\.recommendedCta\)/);
+  assert.match(readFileSync("client/src/pages/CampaignBuilder.tsx", "utf8"), /ctaDoPerfil=\{\(clientProfile as any\)\?\.productCTA/);
+});

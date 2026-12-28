@@ -42,3 +42,12 @@ const rotular = (mapa: Record<string, string>, valor: unknown) => {
 export const rotuloDeCta = (v: unknown) => rotular(ROTULO_CTA, v);
 export const rotuloDeFormato = (v: unknown) => rotular(ROTULO_FORMATO, v);
 export const rotuloDeGatilho = (v: unknown) => rotular(ROTULO_GATILHO, v);
+
+/**
+ * Botao mostrado na Recomendacao Inteligente: o CTA que o cliente definiu no perfil vence o que o aprendizado do
+ * segmento sugere (quarta auditoria, 28/12: perfil "Agendar visita", recomendacao "Saiba mais").
+ */
+export function ctaDaRecomendacao(ctaDoPerfil: unknown, recomendado: unknown): string {
+  const perfil = String(ctaDoPerfil ?? "").trim();
+  return rotuloDeCta(perfil || recomendado);
+}
