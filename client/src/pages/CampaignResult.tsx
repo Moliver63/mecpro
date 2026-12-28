@@ -2,7 +2,7 @@ import { checklistDeLancamento, tituloDoTracking, bannerDePublicacao, acaoDePubl
 import { useLocation, useParams } from "wouter";
 import { cleanAICopy } from "@/lib/cleanAITraces";
 import { textoDeExibicao, ctaParaExibir, cortarNaPalavra } from "~shared/textoExibido";
-import { avisosDoCriativo } from "~shared/avisosDoCriativo";
+import { avisosDoCriativo, rotuloDoVideo } from "~shared/avisosDoCriativo";
 import PlacementSelector from "@/components/PlacementSelector";
 import { PlacementPresetSelector } from "@/components/PlacementPresetSelector";
 import VSLGeneratorPanel from "@/components/VSLGeneratorPanel";
@@ -2687,7 +2687,7 @@ export default function CampaignResult() {
                               <span style={{ fontWeight: 800, color: "#0f172a" }}>Media Studio</span>
                               <span>{mediaStudioStatus.capabilities?.generateImage ? "Imagem OK" : "Imagem limitada"}</span>
                               <span>{mediaStudioStatus.capabilities?.enhanceImage ? "Aprimorar OK" : "Aprimorar exige Cloudinary"}</span>
-                              <span>{mediaStudioStatus.capabilities?.generateVideo ? `Vídeo OK (${mediaStudioStatus.videoProvider || "provider"})` : "Vídeo exige JSON2VIDEO_API_KEY ou WanGP local"}</span>
+                              <span>{rotuloDoVideo({ provedorPronto: !!mediaStudioStatus.capabilities?.generateVideo, provedor: mediaStudioStatus.videoProvider, criativoTemVideo: creativeAudit.video })}</span>
                             </div>
                           </div>
                         )}

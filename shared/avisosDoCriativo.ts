@@ -40,3 +40,13 @@ export function avisosDoCriativo(c: any): string[] {
   else if (pedeVideo(c) && !temVideo(c)) avisos.push(AVISO_SEM_VIDEO);
   return avisos;
 }
+
+/**
+ * Rotulo do video no Media Studio de UM criativo. "Vídeo OK" so aparece quando este card tem video de
+ * verdade; o provedor configurado sozinho nao e video (item 3 do lote TikTok, campanha 840).
+ */
+export function rotuloDoVideo(estado: { provedorPronto?: boolean; provedor?: string; criativoTemVideo: boolean }): string {
+  if (estado.criativoTemVideo) return "Vídeo OK";
+  if (estado.provedorPronto) return `Sem vídeo neste criativo (gerador ${estado.provedor || "disponível"} pronto)`;
+  return "Sem vídeo: configure JSON2VIDEO_API_KEY ou WanGP local";
+}
