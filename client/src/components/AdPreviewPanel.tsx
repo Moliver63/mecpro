@@ -18,6 +18,7 @@
  */
 
 import { rotuloDeCta } from "~shared/ctaLabels";
+import { textoDeExibicao } from "~shared/textoExibido";
 import { useState } from "react";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -186,7 +187,7 @@ function FeedPreview({
           <div style={{ textAlign: "center", padding: 20 }}>
             <div style={{ fontSize: 32, marginBottom: 8 }}>🖼️</div>
             <div style={{ fontSize: 11, color: accent, fontWeight: 700, maxWidth: 180, lineHeight: 1.4 }}>
-              {headline.slice(0, 60)}{headline.length > 60 ? "..." : ""}
+              {textoDeExibicao(headline, 60)}
             </div>
           </div>
         )}
@@ -212,7 +213,7 @@ function FeedPreview({
       <div style={{ padding: "10px 12px", background: "white" }}>
         {copy && (
           <div style={{ fontSize: 11, color: "#334155", marginBottom: 8, lineHeight: 1.5, maxHeight: 48, overflow: "hidden" }}>
-            {copy.slice(0, 120)}{copy.length > 120 ? "..." : ""}
+            {textoDeExibicao(copy, 120)}
           </div>
         )}
         <div style={{
@@ -220,7 +221,7 @@ function FeedPreview({
           display: "flex", justifyContent: "space-between", alignItems: "center",
         }}>
           <div style={{ fontSize: 11, fontWeight: 700, color: "#0f172a" }}>
-            {headline.slice(0, 35)}{headline.length > 35 ? "..." : ""}
+            {textoDeExibicao(headline, 35)}
           </div>
           <div style={{
             fontSize: 10, fontWeight: 800, padding: "4px 10px", borderRadius: 6,
@@ -314,7 +315,7 @@ function StoryPreview({
           <div style={{ fontSize: 28, marginBottom: 8 }}>{isTikTok ? "🎵" : isReels ? "🎬" : "⭕"}</div>
           {headline && (
             <div style={{ fontSize: 12, color: "white", fontWeight: 700, textAlign: "center", padding: "0 20px", lineHeight: 1.4, maxWidth: config.width - 20 }}>
-              {headline.slice(0, 80)}{headline.length > 80 ? "..." : ""}
+              {textoDeExibicao(headline, 80)}
             </div>
           )}
         </div>
@@ -351,7 +352,7 @@ function StoryPreview({
           textShadow: "0 1px 4px rgba(0,0,0,0.8)",
           maxHeight: 50, overflow: "hidden",
         }}>
-          {copy.slice(0, 100)}{copy.length > 100 ? "..." : ""}
+          {textoDeExibicao(copy, 100)}
         </div>
       )}
 
@@ -416,11 +417,11 @@ function GoogleDisplayPreview({
         <div style={{ flex: 1, padding: "10px 12px", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
           <div>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#202124", marginBottom: 4, lineHeight: 1.3 }}>
-              {headline.slice(0, 40)}{headline.length > 40 ? "..." : ""}
+              {textoDeExibicao(headline, 40)}
             </div>
             {copy && (
               <div style={{ fontSize: 10, color: "#5f6368", lineHeight: 1.4, maxHeight: 36, overflow: "hidden" }}>
-                {copy.slice(0, 80)}{copy.length > 80 ? "..." : ""}
+                {textoDeExibicao(copy, 80)}
               </div>
             )}
           </div>

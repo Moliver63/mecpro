@@ -40,3 +40,16 @@ test("banner 'Perfil salvo' some quando a Empresa esta vazia ou ha erro de nome"
   const src = readFileSync("client/src/pages/ClientProfile.tsx", "utf8");
   assert.match(src, /\{profile && !erroNome && !!nomeDaEmpresaValido\(form\.companyName\) && \(/);
 });
+
+import { textoDeExibicao } from "../../../../shared/textoExibido";
+import { rotuloDeCta, humanizarCodigo } from "../../../../shared/ctaLabels";
+test("previas: corta na palavra inteira, separa nota colada e acentua 'condicoes'", () => {
+  const t = textoDeExibicao("Apartamento em Balneário Camboriú com localização privilegiada", 40);
+  assert.ok(t.endsWith("…") && !/Cambor…|privilegi…/.test(t), t);
+  assert.equal(textoDeExibicao("Nota 4,9/5de satisfação"), "Nota 4,9/5 de satisfação");
+  assert.equal(textoDeExibicao("98%dos clientes voltam"), "98% dos clientes voltam");
+  assert.equal(rotuloDeCta("QUERO_SABER_AS_CONDICOES"), "Quero saber as condições");
+  assert.equal(humanizarCodigo("pedir_orcamento_hoje"), "Pedir orçamento hoje");
+  const painel = readFileSync("client/src/components/AdPreviewPanel.tsx", "utf8");
+  assert.ok(!/\.slice\(0, \d+\)\}\{\w+\.length/.test(painel), "AdPreviewPanel ainda corta com slice puro");
+});

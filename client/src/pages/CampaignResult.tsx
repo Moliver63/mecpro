@@ -4108,7 +4108,7 @@ ${ctaParaExibir(sc.cta, (campaign as any)?.objective)}`); }}
                               {s.audience && (
                                 <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2,
                                   whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                                  {String(s.audience).slice(0, 60)}
+                                  {textoDeExibicao(s.audience, 60)}
                                 </div>
                               )}
                             </div>

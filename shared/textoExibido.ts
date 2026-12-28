@@ -64,7 +64,8 @@ export function cortarNaPalavra(texto: unknown, max: number): string {
 
 /** Texto pronto para a tela: sem colchetes e, com `max`, cortado na palavra. */
 export function textoDeExibicao(texto: unknown, max?: number): string {
-  const limpo = semPlaceholderParaExibir(texto);
+  // "4,9/5de satisfação" (sem espaço depois de nota ou percentual colado na palavra) vira "4,9/5 de satisfação"
+  const limpo = semPlaceholderParaExibir(texto).replace(/(\d\/\d{1,2}|\d%)(?=[A-Za-zÀ-ÿ])/g, "$1 ");
   return max ? cortarNaPalavra(limpo, max) : limpo;
 }
 

@@ -12,6 +12,7 @@ export const ROTULO_CTA: Record<string, string> = {
   MESSAGE_PAGE: "Enviar mensagem", WHATSAPP_MESSAGE: "Conversar no WhatsApp", SEND_WHATSAPP_MESSAGE: "Conversar no WhatsApp",
   WHATSAPP: "Conversar no WhatsApp", GET_QUOTE: "Pedir orçamento", APPLY_NOW: "Candidate-se", CALL_NOW: "Ligar agora",
   ORDER_NOW: "Pedir agora", GET_DIRECTIONS: "Como chegar", NO_BUTTON: "Sem botão", INSTALL_MOBILE_APP: "Instalar aplicativo",
+  QUERO_SABER_AS_CONDICOES: "Quero saber as condições", QUERO_SABER_CONDICOES: "Quero saber as condições", VER_O_IMOVEL: "Ver o imóvel", SOLICITAR_PROPOSTA: "Solicitar proposta",
   SEE_MORE: "Ver mais", BOOK_TRAVEL: "Reservar viagem", OPEN_LINK: "Abrir link", REQUEST_TIME: "Agendar horário", PLAY_GAME: "Jogar", LISTEN_NOW: "Ouvir agora",
 };
 
@@ -27,11 +28,16 @@ export const ROTULO_GATILHO: Record<string, string> = {
   autoridade: "Autoridade", informacional: "Informativo",
 };
 
+const SEM_ACENTO: Record<string, string> = {
+  condicoes: "condições", condicao: "condição", orcamento: "orçamento", avaliacao: "avaliação", informacoes: "informações",
+  imovel: "imóvel", ligacao: "ligação", promocao: "promoção", inscricao: "inscrição", solucao: "solução", atencao: "atenção",
+};
+
 /** "prova_social" -> "Prova social"; "LEARN_MORE" -> "Learn more" so se nao houver mapa (nunca cru em caixa alta). */
 export function humanizarCodigo(valor: unknown): string {
   const t = String(valor ?? "").trim();
   if (!t) return "";
-  const s = t.replace(/[_-]+/g, " ").toLowerCase();
+  const s = t.replace(/[_-]+/g, " ").toLowerCase().replace(/\b(condicoes|condicao|orcamento|avaliacao|informacoes|imovel|ligacao|promocao|inscricao|solucao|atencao)\b/g, (w) => SEM_ACENTO[w]);
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 const rotular = (mapa: Record<string, string>, valor: unknown) => {
