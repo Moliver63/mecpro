@@ -1,7 +1,10 @@
+import { textoDaAnaliseEstrategica } from "~shared/analiseEstrategica";
+import { planoSemanalDeOrcamento, brl } from "~shared/metricasDaCampanha";
+import { checklistDeLancamento, tituloDoTracking, bannerDePublicacao, acaoDePublicar, usaMeta, normalizarPlataforma } from "~shared/fluxoPorPlataforma";
 import { useLocation, useParams } from "wouter";
 import { cleanAICopy } from "@/lib/cleanAITraces";
 import { textoDeExibicao, ctaParaExibir, cortarNaPalavra } from "~shared/textoExibido";
-import { avisosDoCriativo } from "~shared/avisosDoCriativo";
+import { avisosDoCriativo, rotuloDoVideo } from "~shared/avisosDoCriativo";
 import PlacementSelector from "@/components/PlacementSelector";
 import { PlacementPresetSelector } from "@/components/PlacementPresetSelector";
 import VSLGeneratorPanel from "@/components/VSLGeneratorPanel";
@@ -36,7 +39,7 @@ import {
 } from "@/lib/placementGuidance";
 import { isRedundantHookText } from "../../../shared/campaignCopyQuality";
 import { leadsDoTexto, roiEmTexto, formatarInteiro } from "../../../shared/roiEstimado";
-import { exemploDoGlossario, kpiComLeadsDaCampanha, leadsDaCampanha, sanearMetricas, cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
+import { exemploDoGlossario, kpiComLeadsDaCampanha, leadsDaCampanha, sanearMetricas, cartaoDoResumo, metricaBruta, metricaNumerica, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
 
 const BR_STATE_OPTIONS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 const COUNTRY_OPTIONS = [
@@ -2076,6 +2079,7 @@ export default function CampaignResult() {
             onClick={() => window.location.href = `/marketplace/publish?campaignId=${c.id}`}>
             🛒 Publicar no Marketplace
           </button>
+          {usaMeta((c as any).platform) && (<>
           <button
             onClick={() => {
               setOrganicMessage(generateOrganicMessage(c));
@@ -2108,6 +2112,7 @@ export default function CampaignResult() {
             className="btn-publish" style={{ background: checkingCompliance ? "#93c5fd" : "#1877f2", color: "white", fontWeight: 700, fontSize: 13, padding: "10px 20px", borderRadius: 10, border: "none", cursor: checkingCompliance ? "wait" : "pointer", transition: "all .2s ease" }}>
             {checkingCompliance ? "🔍 Verificando compliance..." : "📘 Publicar no Meta Ads"}
           </button>
+          </>)}
           <button
             onClick={() => setShowValidator(v => !v)}
             style={{ background: showValidator ? "#1e293b" : "var(--off)", color: showValidator ? "white" : "var(--black)",
@@ -2145,7 +2150,7 @@ export default function CampaignResult() {
               setLocation(`/projects/${projectId}/campaign/result/${id}/tiktok`);
             }}
             style={{ background: "#010101", color: "white", fontWeight: 700, fontSize: 13, padding: "10px 16px", borderRadius: 10, border: "none", cursor: "pointer" }}>
-            🎵 TikTok Ads
+            {normalizarPlataforma((c as any).platform) === "tiktok" ? "🎵 Publicar no TikTok Ads" : "🎵 TikTok Ads"}
           </button>
         </div>
       </div>
@@ -2442,7 +2447,7 @@ export default function CampaignResult() {
                   </>
                 )}
               </div>
-            )) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{JSON.stringify(adSets, null, 2)}</p>}
+            )) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{textoDaAnaliseEstrategica(JSON.stringify(adSets)) ?? "Conteúdo indisponível para exibição."}</p>}
           </div>
         )}
 
@@ -2684,7 +2689,7 @@ export default function CampaignResult() {
                               <span style={{ fontWeight: 800, color: "#0f172a" }}>Media Studio</span>
                               <span>{mediaStudioStatus.capabilities?.generateImage ? "Imagem OK" : "Imagem limitada"}</span>
                               <span>{mediaStudioStatus.capabilities?.enhanceImage ? "Aprimorar OK" : "Aprimorar exige Cloudinary"}</span>
-                              <span>{mediaStudioStatus.capabilities?.generateVideo ? `Vídeo OK (${mediaStudioStatus.videoProvider || "provider"})` : "Vídeo exige JSON2VIDEO_API_KEY ou WanGP local"}</span>
+                              <span>{rotuloDoVideo({ provedorPronto: !!mediaStudioStatus.capabilities?.generateVideo, provedor: mediaStudioStatus.videoProvider, criativoTemVideo: creativeAudit.video })}</span>
                             </div>
                           </div>
                         )}
@@ -2865,7 +2870,7 @@ export default function CampaignResult() {
                   </>
                 )}
               </div>
-            )}) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{JSON.stringify(creatives, null, 2)}</p>}
+            )}) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{textoDaAnaliseEstrategica(JSON.stringify(creatives)) ?? "Conteúdo indisponível para exibição."}</p>}
           </div>
         )}
 
@@ -2877,7 +2882,7 @@ export default function CampaignResult() {
           <p style={{ fontSize: 14, fontWeight: 800, color: "white", marginBottom: 16 }}>🚀 Próximos passos</p>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             {[
-              { icon: "📘", label: "Publicar campanha",    action: "Clique em 'Publicar no Meta Ads'",           color: "#1877f2" },
+              { icon: "📘", label: "Publicar campanha",    action: acaoDePublicar((c as any).platform),           color: "#1877f2" },
               { icon: "🧪", label: "Testar criativos A/B", action: "Use variações de hook para testes A/B",      color: "#7c3aed" },
               { icon: "◈", label: "Ajustar orçamento",    action: "Revise o budget conforme CPL real pós-lançamento", color: "#d97706" },
               { icon: "👥", label: "Criar públicos",       action: "Adicione públicos lookalike após 50+ leads", color: "#16a34a" },
@@ -2913,7 +2918,7 @@ export default function CampaignResult() {
                   {stage.format && <p style={{ fontSize: 11, color: "var(--green-d)", fontWeight: 600 }}>Formato: {stage.format}</p>}
                 </div>
               </div>
-            )) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{JSON.stringify(funnel, null, 2)}</p>}
+            )) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{textoDaAnaliseEstrategica(JSON.stringify(funnel)) ?? "Conteúdo indisponível para exibição."}</p>}
           </div>
         )}
 
@@ -2929,12 +2934,13 @@ export default function CampaignResult() {
           // Gera planejamento semanal automático quando plan está vazio ou incompleto
           const autoWeeks = Array.from({ length: Math.min(weeks, 4) }, (_, i) => {
             const w = i + 1;
-            const budgetSem = budgetDaily * 7;
+            const semanasDoPlano = planoSemanalDeOrcamento(budgetMonthly, duration);
+            const budgetSem = semanasDoPlano[Math.min(i, semanasDoPlano.length - 1)]?.valor ?? budgetDaily * 7;
             const configs = [
               {
                 titulo: "Lançamento & Teste",
                 dias: `Dias 1–7`,
-                orcamento: `R$ ${budgetSem.toFixed(0)}/semana`,
+                orcamento: `${brl(budgetSem)}/semana`,
                 acoes: [
                   "Ativar campanhas com todos os criativos",
                   "Configurar pixel e eventos de conversão",
@@ -2943,7 +2949,7 @@ export default function CampaignResult() {
                 ],
                 kpis: [
                   { label: "CTR mínimo",   valor: "> 1,5%" },
-                  { label: "CPC máximo",   valor: `< R$ ${(typeof metrics?.estimatedCPC === "string" ? metrics.estimatedCPC.replace("R$ ","") : String(metrics?.estimatedCPC || "2,00"))}` },
+                  { label: "CPC máximo",   valor: (() => { const n = metricaNumerica(metrics, "cpc"); return n != null ? `< ${brl(n)}` : "< R$ 2,00"; })() },
                   { label: "Frequência",   valor: "< 2,5x" },
                 ],
                 decisao: "Pausar criativos com CTR < 0,8% após 3 dias",
@@ -2952,7 +2958,7 @@ export default function CampaignResult() {
               {
                 titulo: "Otimização",
                 dias: `Dias 8–14`,
-                orcamento: `R$ ${budgetSem.toFixed(0)}/semana`,
+                orcamento: `${brl(budgetSem)}/semana`,
                 acoes: [
                   "Pausar ad sets e criativos de baixa performance",
                   "Aumentar budget 20% nos ad sets vencedores",
@@ -2970,7 +2976,7 @@ export default function CampaignResult() {
               {
                 titulo: "Escala",
                 dias: `Dias 15–21`,
-                orcamento: `R$ ${(budgetSem * 1.2).toFixed(0)}/semana`,
+                orcamento: `${brl(budgetSem)}/semana`,
                 acoes: [
                   "Escalar budget +20% nos vencedores",
                   "Criar variações dos criativos de melhor performance",
@@ -2988,7 +2994,7 @@ export default function CampaignResult() {
               {
                 titulo: "Consolidação & Análise",
                 dias: `Dias 22–${duration}`,
-                orcamento: `R$ ${budgetSem.toFixed(0)}/semana`,
+                orcamento: `${brl(budgetSem)}/semana`,
                 acoes: [
                   "Avaliar performance geral vs metas",
                   "Documentar aprendizados de cada teste A/B",
@@ -3093,14 +3099,7 @@ export default function CampaignResult() {
                   🚀 Checklist antes de ativar
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                  {[
-                    { ok: true,  label: "Criativos revisados e aprovados" },
-                    { ok: !!pageId?.trim(), label: "Página do Facebook selecionada" },
-                    { ok: true,  label: "Pixel Meta instalado no site" },
-                    { ok: true,  label: "Públicos configurados (TOF/MOF/BOF)" },
-                    { ok: true,  label: "URLs com UTM configuradas" },
-                    { ok: !!metrics, label: "Métricas de referência definidas" },
-                  ].map((item, i) => (
+                  {checklistDeLancamento((c as any).platform, { paginaSelecionada: !!pageId?.trim(), metricasDefinidas: !!metrics }).map(i => ({ ok: i.ok, label: i.rotulo })).map((item, i) => (
                     <div key={i} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <div style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0,
                         background: item.ok ? "#16a34a" : "#e2e8f0",
@@ -3630,7 +3629,7 @@ ${ctaParaExibir(sc.cta, (campaign as any)?.objective)}`); }}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
             {tracking.pixel && (
               <div style={{ background: "#fef9c3", border: "1px solid #fde68a", borderRadius: 10, padding: 16 }}>
-                <p style={{ fontSize: 12, fontWeight: 700, color: "#92400e", marginBottom: 10 }}>📌 Meta Pixel — Eventos obrigatórios</p>
+                <p style={{ fontSize: 12, fontWeight: 700, color: "#92400e", marginBottom: 10 }}>📌 {tituloDoTracking((c as any).platform)}</p>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                   {Array.isArray(tracking.pixel.events) && tracking.pixel.events.map((e: string, i: number) => (
                     <span key={i} style={{ fontSize: 11, fontWeight: 700, background: "white", border: "1px solid #fde68a", padding: "3px 10px", borderRadius: 6, color: "#92400e" }}>{e}</span>
@@ -3722,7 +3721,7 @@ ${ctaParaExibir(sc.cta, (campaign as any)?.objective)}`); }}
               🚀 Campanha gerada com sucesso!
             </p>
             <p style={{ fontSize: 13, color: "rgba(255,255,255,.7)", lineHeight: 1.5 }}>
-              Publique no Meta Ads ou volte ao projeto para criar outra campanha.
+              {bannerDePublicacao((c as any).platform)}
             </p>
             {/* Badge de motor gerador */}
             <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>

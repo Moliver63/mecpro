@@ -4,6 +4,7 @@
  * antes de o usuário clicar em "Publicar" — evita erros da API
  */
 import { totalDoPeriodoDaCampanha } from "../../../shared/adSetBudgetPlan";
+import { usaMeta } from "../../../shared/fluxoPorPlataforma";
 import { useState } from "react";
 import { useLocation } from "wouter";
 
@@ -37,6 +38,7 @@ export function validateForPublish(params: {
   placements: string[];
   ageMin: number;
   ageMax: number;
+  platform?: string;   // sem Meta (ex.: tiktok) nao exige Pagina do Facebook
 }): PublishValidation {
   const { campaign, clientProfile, pageId, linkUrl, hasImage, hasVideo, destination, placements, ageMin, ageMax } = params;
   const items: ValidationItem[] = [];
@@ -99,7 +101,7 @@ export function validateForPublish(params: {
   });
 
   // ── 3. PÁGINA META ────────────────────────────────────────────────
-  items.push({
+  if (usaMeta(params.platform)) items.push({
     id: "pageId",
     label: "Página do Facebook",
     status: pageId?.trim() ? "ok" : "error",

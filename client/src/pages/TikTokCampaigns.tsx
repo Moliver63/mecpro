@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
+import { AVISO_RASCUNHO_TIKTOK, LISTA_VAZIA_TIKTOK } from "~shared/fluxoPorPlataforma";
 import LiveAdPreviewModal from "@/components/LiveAdPreviewModal";
 import BulkActionBar from "@/components/BulkActionBar";
 
@@ -168,9 +169,13 @@ export default function TikTokCampaigns() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800 }}>🎵 TikTok Ads</h1>
-            <p style={{ margin: "6px 0 0", color: "var(--muted)" }}>Detalhes e edição básica de campanhas já disponíveis no MECPro.</p>
+            <p style={{ margin: "6px 0 0", color: "var(--muted)" }}>Detalhes e edição básica das campanhas já publicadas no TikTok Ads.</p>
           </div>
           <button className="btn btn-primary" onClick={load} disabled={listMutation.isPending}>Atualizar</button>
+        </div>
+
+        <div role="note" style={{ marginBottom: 16, padding: "10px 14px", borderRadius: 10, background: "#fffbeb", border: "1px solid #fcd34d", color: "#92400e", fontSize: 13, fontWeight: 600 }}>
+          {AVISO_RASCUNHO_TIKTOK}
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px,1fr))", gap: 12, marginBottom: 18 }}>
@@ -240,7 +245,7 @@ export default function TikTokCampaigns() {
 
           {!listMutation.isPending && filtered.length === 0 && (
             <div style={{ background: "#fff", border: "1px dashed var(--border)", borderRadius: 18, padding: 32, textAlign: "center", color: "var(--muted)" }}>
-              Nenhuma campanha TikTok encontrada para os filtros atuais.
+              {campaigns.length === 0 ? LISTA_VAZIA_TIKTOK : "Nenhuma campanha TikTok encontrada para os filtros atuais."}
             </div>
           )}
         </div>

@@ -31,11 +31,13 @@ import { deriveNicheFromProfile, nicheToHumanLabel } from "./nicheResolver";
 // inferSubsegment, SUBSEGMENTS, inferOfferType: Migrados para campaignProfile.ts
 import { scoreCreativeList, scoreCreative, aplicarFlagDeUrgencia } from "./creativeScoringEngine";
 import { marcarPromessasParaRevisao, factsDaCampanha } from "./creativeReview";
-import { generateAdImage, getImageGenerationDiagnostics, type CreativeImageFormat, type ImageProvider } from "./imageGeneration";
+import { generateAdImage, generateVideoFromImage, getImageGenerationDiagnostics, type CreativeImageFormat, type ImageProvider } from "./imageGeneration";
 import { hasUsefulLearningMetrics, normalizeLearningNiche } from "./campaignIntelligenceEngine";
 import { chamarCloudflareWorkersAI, cloudflareWorkersAIConfigurado } from "./ai-providers/cloudflareWorkersAI";
 import { ctasSemPromessaNaoConfirmada, REGRA_OFERTA_PARA_PROMPT } from "./campaignOfferGuard";
 import { buildCampaignFacts, formatCampaignFactsForPrompt, validateCampaignFactIntegrity, resolveIsRealEstate, type CampaignFacts } from "./campaignFactGuard";
+import { reconciliarMetricas, benchmarkDaPlataforma, planoSemanalDeOrcamento, brl } from "../shared/metricasDaCampanha";
+import { exigeVideoNoTikTok, garantirVideoNosCriativos, erroTikTokSemVideo } from "./videoDoTikTok";
 import { alinharObjetivosAninhados, formatoDeMidiaParaAuditoria } from "./campaignRuleRetrieval";
 import { preencherCard } from "../shared/textoExibido";
 import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, criarOrcamentoDeIA, mensagemLimiteDeRoteiro, type OrcamentoDeIA, creativeTextIssues, repararRoteiros, gravarMidiaDosCards, roteiroFaltando, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
@@ -6939,7 +6941,8 @@ INSTRUÇÃO: quando relevante para o nicho, adapte hooks e copies ao contexto te
 
   // ── Benchmarks: Meta Insights API (real) + fallback por nicho ──
   const niche      = (clientProfile as any)?.niche || "";
-  const benchmarks = resolveNicheBenchmarks(niche);
+  // TikTok recebe benchmark proprio no prompt; as demais plataformas seguem a referencia do segmento.
+  const benchmarks = benchmarkDaPlataforma(resolveNicheBenchmarks(niche), input.platform);
 
   // Busca integração Meta do usuário dono do projeto — multi-tenant
   const project        = await db.getProjectById(input.projectId);
@@ -7411,7 +7414,7 @@ INSTRUÇÃO CRÍTICA: Este engine já gerou campanhas vencedoras aqui — REPLIQ
 📊 Engine "${getCopyEngine().toUpperCase()}" ainda sem histórico neste nicho — gere com qualidade máxima para criar os primeiros padrões de referência.`}
 INSTRUÇÃO: PRIORIZE esses dados históricos reais sobre os benchmarks gerais abaixo.
 ` : ""}
-BENCHMARKS DO NICHO "${benchmarks.label}" (referência secundária — WordStream BR 2025):
+BENCHMARKS DO NICHO "${benchmarks.label}" (${benchmarks.origem === "tiktok" ? "referência TikTok Ads, premissa de mercado" : "referência secundária — WordStream BR 2025"}):
 - CPC referência: ${fmtRange(benchmarks.cpc)}
 - CPL referência: ${fmtRange(benchmarks.cpl)}
 - CPA referência: ${fmtRange(benchmarks.cpa)}
@@ -8512,6 +8515,25 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
     if (erroDeEnriquecimentoDeveSubir(error)) throw error;
   }
 
+  // TikTok: todo criativo sai com video, ou a geracao para com aviso claro (nada salvo).
+  if (exigeVideoNoTikTok(input.platform)) {
+    const lista = JSON.parse(creatives || "[]");
+    if (lista.length > 0) {
+      if (!getImageGenerationDiagnostics().videoReady) throw erroTikTokSemVideo(lista.map((_: any, i: number) => i), "provedor");
+      const { criativos, falhas } = await garantirVideoNosCriativos(lista, (c) => {
+        const imagem = c.storyImageUrl || c.feedImageUrl || c.squareImageUrl || c.imageUrl;
+        if (!imagem) return Promise.resolve(null);
+        const voz = [String(c.hook || "").replace(/^["']|["']$/g, "").trim(), String(c.copy || c.description || "").trim()].filter(Boolean).join(". ").slice(0, 280);
+        return generateVideoFromImage(imagem, c.headline || "", c.cta || "", "stories", voz || undefined);
+      });
+      if (falhas.length) {
+        log.warn("ai", "TikTok: criativos sem video, geracao parada", { projectId: input.projectId, falhas });
+        throw erroTikTokSemVideo(falhas, "falha");
+      }
+      creatives = JSON.stringify(criativos);
+    }
+  }
+
   // Achado real (28/09, projeto 49): a campanha inteira foi bloqueada por
   // `creatives.4.adSets.2.objective: "sales"` numa campanha `leads`. Nenhum
   // fato inventado, nenhum texto reprovado — so metadado estrutural de um ad
@@ -8648,6 +8670,24 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
   try {
     const responseObj = aiResponse ? JSON.parse(aiResponse) : {};
     // Metricas estimadas implausiveis (ex.: CPC maior que o CPL) nao sao gravadas.
+    // Numeros de uma fonte so: benchmark da plataforma (TikTok tem o proprio), CPC = CPM / (10 x CTR), mesmo CPL no
+    // resumo e na projecao, plano semanal somando exatamente o orcamento.
+    if (responseObj?.metrics) {
+      const benchBase = resolveNicheBenchmarks((clientProfile as any)?.niche || "");
+      responseObj.metrics = reconciliarMetricas(responseObj.metrics, {
+        plataforma: input.platform,
+        benchmark: benchmarkDaPlataforma(benchBase, input.platform),
+        orcamentoTotal: Number(requestedBudget) || Number(input.budget) || 0,
+        objetivo: input.objective,
+      });
+      try {
+        const plano = JSON.parse(executionPlan || "[]");
+        const semanas = planoSemanalDeOrcamento(Number(requestedBudget) || Number(input.budget) || 0, input.duration);
+        if (Array.isArray(plano) && plano.length > 0 && plano.length === semanas.length) {
+          executionPlan = JSON.stringify(plano.map((it: any, i: number) => ({ ...it, budget: brl(semanas[i].valor) })));
+        }
+      } catch { /* plano ilegivel: mantem como veio */ }
+    }
     const saneadas = responseObj?.metrics ? sanearMetricas(responseObj.metrics) : null;
     if (saneadas?.avisos.length) log.warn("ai", "Metricas estimadas implausiveis descartadas", { projectId: input.projectId, avisos: saneadas.avisos });
     aiResponse = JSON.stringify({

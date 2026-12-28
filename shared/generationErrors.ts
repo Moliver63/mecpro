@@ -5,7 +5,7 @@
  * texto cru do modelo, ids de campo ou stack ao usuario.
  */
 export type CodigoDeErroDeGeracao =
-  | "CREATIVE_REPAIR_REQUIRED" | "FACT_CONFLICT" | "QUALITY_GATE" | "ROTEIRO_LIMITE" | "SEM_CAMPANHA" | "IA_INDISPONIVEL" | "TIMEOUT" | "BRIEFING" | "LIMITE" | "DESCONHECIDO";
+  | "CREATIVE_REPAIR_REQUIRED" | "FACT_CONFLICT" | "QUALITY_GATE" | "ROTEIRO_LIMITE" | "SEM_CAMPANHA" | "IA_INDISPONIVEL" | "TIKTOK_SEM_VIDEO" | "TIMEOUT" | "BRIEFING" | "LIMITE" | "DESCONHECIDO";
 
 export const MENSAGEM_DE_ERRO_DE_GERACAO: Record<CodigoDeErroDeGeracao, string> = {
   CREATIVE_REPAIR_REQUIRED: "Os textos dos anúncios ficaram fora das regras (tamanho ou campo vazio) e a IA não conseguiu corrigir. Nada foi salvo. Gere de novo; se repetir, simplifique a descrição da oferta.",
@@ -13,6 +13,7 @@ export const MENSAGEM_DE_ERRO_DE_GERACAO: Record<CodigoDeErroDeGeracao, string> 
   QUALITY_GATE: "A campanha não passou na checagem de qualidade (criativos insuficientes ou com problema). Nada foi salvo. Gere de novo ou ajuste o briefing.",
   ROTEIRO_LIMITE: "O limite de chamadas de IA para reparar roteiros foi atingido e alguns cards ficaram sem roteiro. Nada foi salvo. Gere de novo.",
   SEM_CAMPANHA: "A geração terminou sem criar nenhuma campanha. Nada foi salvo. Tente de novo; se repetir, avise o suporte com o horário da tentativa.",
+  TIKTOK_SEM_VIDEO: "Campanha de TikTok precisa de vídeo em todo criativo e não foi possível gerar. Nada foi salvo. Confira o gerador de vídeo (JSON2Video ou WanGP) e gere de novo, ou envie os vídeos você mesmo.",
   IA_INDISPONIVEL: "A IA está indisponível neste momento. Nada foi salvo. Tente novamente em alguns minutos.",
   TIMEOUT: "A geração está demorando mais que o normal. Vamos continuar verificando.",
   BRIEFING: "Faltam informações obrigatórias do briefing para gerar a campanha.",
@@ -44,6 +45,7 @@ export function classificarErroDeGeracao(erro: unknown): CodigoDeErroDeGeracao {
   if (LIMITE_ROTEIRO.test(t)) return "ROTEIRO_LIMITE";
   if (t.includes(ERRO_GERACAO_SEM_CAMPANHA)) return "SEM_CAMPANHA";
   if (/CREATIVE_REPAIR_REQUIRED/.test(t)) return "CREATIVE_REPAIR_REQUIRED";
+  if (/TIKTOK_SEM_VIDEO/.test(t)) return "TIKTOK_SEM_VIDEO";
   if (/QUALITY_GATE/.test(t)) return "QUALITY_GATE";
   if (/FACT_CONFLICT/.test(t)) return "FACT_CONFLICT";
   if (/PROVIDERS_UNAVAILABLE|provedores de IA|Todas as chaves|QUOTA_EXHAUSTED/i.test(t)) return "IA_INDISPONIVEL";
