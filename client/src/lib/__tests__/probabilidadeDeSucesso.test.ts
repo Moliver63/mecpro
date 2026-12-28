@@ -35,3 +35,8 @@ test("CTA do perfil vence a sugestao do aprendizado; sem perfil, vale a sugestao
   assert.match(src, /ctaDaRecomendacao\(ctaDoPerfil, rec\.recommendedCta\)/);
   assert.match(readFileSync("client/src/pages/CampaignBuilder.tsx", "utf8"), /ctaDoPerfil=\{\(clientProfile as any\)\?\.productCTA/);
 });
+
+test("banner 'Perfil salvo' some quando a Empresa esta vazia ou ha erro de nome", () => {
+  const src = readFileSync("client/src/pages/ClientProfile.tsx", "utf8");
+  assert.match(src, /\{profile && !erroNome && !!nomeDaEmpresaValido\(form\.companyName\) && \(/);
+});
