@@ -65,3 +65,33 @@ test("a tela mostra o aviso no card sem imagem e a geracao usa a retentativa", (
   assert.match(ai, /marcarFalhaDeImagem\(c, tentativas\)/);
   assert.match(readFileSync("client/src/pages/CampaignResult.tsx", "utf8"), /avisosDoCriativo\(cr\)\.map/);
 });
+
+import { ajustarFormatoSemVideo, pedeVideo, AVISO_SEM_VIDEO, AVISO_FORMATO_AJUSTADO } from "../../shared/avisosDoCriativo";
+test("839 card 1: 'Vídeo 15s' so com imagem vira imagem, com nota; com video vinculado continua video", () => {
+  const card = { format: "Vídeo 15s", mediaType: "video", feedImageUrl: "https://res.cloudinary.com/x/a.jpg", headline: "AP em BC" };
+  assert.equal(pedeVideo(card), true);
+  const r: any = ajustarFormatoSemVideo(card);
+  assert.equal(r.mediaType, "image");
+  assert.equal(r.format, "Imagem estática");
+  assert.equal(r.formatoOriginal, "Vídeo 15s");
+  assert.equal(card.mediaType, "video", "nao muta o original");
+  assert.deepEqual(avisosDoCriativo(r), [AVISO_FORMATO_AJUSTADO]);
+  const comVideo = { ...card, publishMedia: { videoId: "123" } };
+  assert.equal(ajustarFormatoSemVideo(comVideo), comVideo);
+  assert.deepEqual(avisosDoCriativo(comVideo), []);
+});
+test("video de banco (Pixabay) nao conta como video do card; sem imagem tambem nao ajusta, so avisa", () => {
+  const stock = { format: "Vídeo 15s", mediaType: "video", feedImageUrl: "u", _pixabayVideoUrl: "https://cdn.pixabay.com/v.mp4" };
+  assert.equal((ajustarFormatoSemVideo(stock) as any).mediaType, "image");
+  const vazio = { format: "Vídeo 15s", mediaType: "video" };
+  assert.equal(ajustarFormatoSemVideo(vazio), vazio);
+  assert.deepEqual(avisosDoCriativo(vazio), [AVISO_SEM_IMAGEM]);
+  const antigo = { format: "Vídeo 15s", mediaType: "video", feedImageUrl: "u" };
+  assert.deepEqual(avisosDoCriativo(antigo), [AVISO_SEM_VIDEO]);
+});
+test("formato de imagem e carrossel nao sao tocados", () => {
+  for (const f of [{ format: "Imagem estática", mediaType: "image", feedImageUrl: "u" }, { format: "Carrossel", mediaType: "carousel", feedImageUrl: "u" }]) {
+    assert.equal(ajustarFormatoSemVideo(f), f);
+  }
+  assert.equal((readFileSync("server/ai.ts", "utf8").match(/ajustarFormatoSemVideo\(creative as any\)/g) || []).length, 2);
+});

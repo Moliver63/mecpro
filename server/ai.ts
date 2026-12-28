@@ -8,6 +8,7 @@ import { callOpenRouterFallback, OPENROUTER_FALLBACK_MODEL } from "./openRouterF
 import { urlDoCliente, urlDoClienteComMetodo } from "./googleAdsApi";
 import { GeminiCredentialHealth, redactProviderSecrets } from "./providerSafety";
 import { sanearMetricas, numeroDaMetrica } from "../shared/campaignMetrics";
+import { ajustarFormatoSemVideo } from "../shared/avisosDoCriativo";
 import { gerarComUmaRetentativa, limparFalhaDeImagem, marcarFalhaDeImagem } from "./imagemDoCriativo";
 import { logTokens, estimateTokens } from "./tokenTelemetry";
 import { buildCacheKey, getCachedResponse, setCachedResponse, cleanExpiredCache, type CacheMeta } from "./aiCache";
@@ -8470,7 +8471,8 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
       const variedCreatives = repairRepeatedCarouselCreatives(enrichedCreatives);
       const creativesWithV2 = variedCreatives.map((rawCreative: any) => {
         let creative = rawCreative as CampaignCreative;
-        creative = syncCreativeTextToV2(creative);
+        creative = ajustarFormatoSemVideo(creative as any) as CampaignCreative;
+      creative = syncCreativeTextToV2(creative);
         if (creative.feedImageUrl || creative.feedImageHash) {
           creative = syncCreativeImageToV2(creative, "feed", {
             imageUrl: creative.feedImageUrl ?? null,
@@ -9580,6 +9582,7 @@ Gere copies para 3 estágios do funil com linguagem humana e persuasiva. Respond
     });
     const creativesWithV2 = enrichedCreatives.map((rawCreative: any) => {
       let creative = rawCreative as CampaignCreative;
+      creative = ajustarFormatoSemVideo(creative as any) as CampaignCreative;
       creative = syncCreativeTextToV2(creative);
       if (creative.feedImageUrl || creative.feedImageHash) {
         creative = syncCreativeImageToV2(creative, "feed", {
