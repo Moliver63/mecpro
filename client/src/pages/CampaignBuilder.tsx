@@ -1,3 +1,4 @@
+import { consultarDesfecho } from "@/lib/desfechoDaGeracao";
 import { ProgressoDaGeracao, useAndamentoDaGeracao } from "@/components/ProgressoDaGeracao";
 import { useState, useRef, useEffect } from "react";
 import { useSafeMutation } from "@/hooks/useSafeMutation";
@@ -118,6 +119,7 @@ export default function CampaignBuilder() {
 
   // useSafeMutation — controla loading, redirect e unmount de forma segura
   const [geracaoDesde, setGeracaoDesde] = useState(0);
+  const ultimoDesfechoRef = useRef<"gerando" | "nao_encontrada">("gerando");
   const { execute: executeGenerate, loading: generating } = useSafeMutation(
     (input: any) => generateMutation.mutateAsync(input),
     {
@@ -305,37 +307,30 @@ export default function CampaignBuilder() {
   }
 
   async function pollForGeneration(afterTs: number, retries = 12): Promise<"concluida" | "erro" | "sem_resposta"> {
-    // 12 tentativas × 3-5s = ~54s
+    // 12 tentativas x 3-5s = ~54s
+    const busca = (url: string) => fetch(url, { credentials: "include" });
     for (let i = 0; i < retries; i++) {
       const waitMs = i < 4 ? 3000 : 5000;
       await new Promise(r => setTimeout(r, waitMs));
-      try {
-        const st = await fetch(`/api/campaigns/generation-status?projectId=${projectId}&after=${afterTs}`, { credentials: "include" });
-        const estado = st.ok ? await st.json() : null;
-        if (estado?.estado === "erro") {
-          toast.error(estado.mensagem || MENSAGEM_DE_ERRO_DE_GERACAO.DESCONHECIDO, { duration: 12000 });
-          return "erro";
-        }
-        if (estado?.estado === "concluida" && estado.campaignId) {
-          toast.success("◎ Campanha gerada com sucesso!", { duration: 5000 });
-          refetch();
-          setLocation(`/projects/${projectId}/campaign/result/${estado.campaignId}`);
-          return "concluida";
-        }
-        if (estado?.estado === "gerando") continue;
-        // Sem registro no servidor: fallback pela existencia de campanha nova.
-        const res = await fetch(`/api/campaigns/latest?projectId=${projectId}&after=${afterTs}`, { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.id) {
-            toast.success("◎ Campanha gerada com sucesso!", { duration: 5000 });
-            refetch();
-            setLocation(`/projects/${projectId}/campaign/result/${data.id}`);
-            return "concluida";
-          }
-        }
-      } catch { /* continua tentando */ }
+      const d = await consultarDesfecho(busca, projectId, afterTs, MENSAGEM_DE_ERRO_DE_GERACAO.DESCONHECIDO);
+      if (d.tipo === "erro") { toast.error(d.mensagem, { duration: 12000 }); return "erro"; }
+      if (d.tipo === "concluida") {
+        toast.success("◎ Campanha gerada com sucesso!", { duration: 5000 });
+        refetch();
+        setLocation(`/projects/${projectId}/campaign/result/${d.campaignId}`);
+        return "concluida";
+      }
     }
+    // Ultima conferencia: so avisa "nao encontrada" se o servidor realmente nao tem nada.
+    const final = await consultarDesfecho(busca, projectId, afterTs, MENSAGEM_DE_ERRO_DE_GERACAO.DESCONHECIDO);
+    if (final.tipo === "concluida") {
+      toast.success("◎ Campanha gerada com sucesso!", { duration: 5000 });
+      refetch();
+      setLocation(`/projects/${projectId}/campaign/result/${final.campaignId}`);
+      return "concluida";
+    }
+    if (final.tipo === "erro") { toast.error(final.mensagem, { duration: 12000 }); return "erro"; }
+    ultimoDesfechoRef.current = final.tipo === "gerando" ? "gerando" : "nao_encontrada";
     return "sem_resposta";
   }
 
@@ -379,7 +374,9 @@ export default function CampaignBuilder() {
       toast.dismiss("poll-toast");
       if (desfecho === "sem_resposta") {
         toast.warning(
-          "⚠️ Ainda não recebemos o resultado da geração. Confira 'Campanhas geradas' ao lado; se não aparecer, gere de novo.",
+          ultimoDesfechoRef.current === "nao_encontrada"
+            ? "⚠️ Não encontramos a campanha desta geração. Confira 'Campanhas geradas' ao lado; se não aparecer, gere de novo."
+            : "⏳ A geração ainda está em andamento no servidor. Confira 'Campanhas geradas' ao lado em instantes.",
           { duration: 12000 }
         );
         refetch(); // atualiza a sidebar de campanhas
