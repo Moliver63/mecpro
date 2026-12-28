@@ -41,7 +41,7 @@ test("nenhum arquivo do servidor volta a ler payload.sub direto", () => {
   assert.deepEqual(achados, []);
 });
 
-test("os tres endpoints de polling usam o helper", () => {
+test("os quatro endpoints de polling (status, atividade, latest e o outro) usam o helper", () => {
   const src = readFileSync(new URL("../_core/index.ts", import.meta.url), "utf8");
-  assert.equal((src.match(/userIdDoPayload\(payload\)/g) || []).length, 3);
+  assert.equal((src.match(/userIdDoPayload\(payload\)/g) || []).length, 4);
 });
