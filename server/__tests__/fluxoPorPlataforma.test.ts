@@ -82,3 +82,15 @@ test("tela de resultado usa o helper e nao fixa Meta no checklist/tracking/banne
   assert.doesNotMatch(src, /📌 Meta Pixel — Eventos obrigatórios/);
   assert.doesNotMatch(src, /\n\s*Publique no Meta Ads ou volte ao projeto/);
 });
+
+import { AVISO_RASCUNHO_TIKTOK, LISTA_VAZIA_TIKTOK } from "../../shared/fluxoPorPlataforma";
+
+test("pagina TikTok Ads do painel explica que rascunho nao sincroniza ate publicar", () => {
+  assert.match(AVISO_RASCUNHO_TIKTOK, /rascunho/);
+  assert.match(AVISO_RASCUNHO_TIKTOK, /depois de publicada/);
+  assert.match(LISTA_VAZIA_TIKTOK, /não sincronizam até você publicar/);
+  const tela = readFileSync(new URL("../../client/src/pages/TikTokCampaigns.tsx", import.meta.url), "utf8");
+  assert.match(tela, /\{AVISO_RASCUNHO_TIKTOK\}/);
+  assert.match(tela, /LISTA_VAZIA_TIKTOK/);
+  assert.doesNotMatch(tela, /já disponíveis no MECPro/);
+});

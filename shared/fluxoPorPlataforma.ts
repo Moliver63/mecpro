@@ -106,3 +106,9 @@ export function opcoesDeDestinoTikTok(perfil: any): OpcaoDeDestino[] {
   if (wa) opcoes.push({ chave: "whatsapp", rotulo: "WhatsApp do perfil", url: wa });
   return opcoes;
 }
+
+/** Pagina "TikTok Ads" do painel: lista o que ja esta no TikTok. Rascunho do MecProAI nao entra ate publicar. */
+export const AVISO_RASCUNHO_TIKTOK =
+  "Esta página mostra só as campanhas que já estão no TikTok Ads. Campanha gerada no MecProAI fica como rascunho e só aparece aqui depois de publicada.";
+export const LISTA_VAZIA_TIKTOK =
+  "Nenhuma campanha publicada no TikTok Ads por aqui. Seus rascunhos continuam na página do projeto, em Campanhas. Eles não sincronizam até você publicar.";
