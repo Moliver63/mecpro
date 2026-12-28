@@ -30,7 +30,8 @@ export interface PlatformScore {
 }
 
 export interface MatchResult {
-  recommended:     PlatformScore;   // melhor opção
+  recommended:     PlatformScore;   // a plataforma ESCOLHIDA pelo usuario (ou a melhor, se a escolhida nao tem score)
+  melhorOpcao:     PlatformScore;   // a de maior score, so como sugestao
   alternatives:    PlatformScore[]; // demais ordenadas
   topAngle:        string;          // ângulo criativo recomendado
   topCreativeType: string;          // tipo de criativo
@@ -257,6 +258,13 @@ function calcPlatformScore(
   };
 }
 
+export function separarEscolhida(scores: PlatformScore[], escolhida: string) {
+  const ordenados = [...scores].sort((a, b) => b.score - a.score);
+  const melhorOpcao = ordenados[0];
+  const recommended = ordenados.find(sc => sc.platform === escolhida) ?? melhorOpcao;
+  return { recommended, melhorOpcao, alternatives: ordenados.filter(sc => sc !== recommended) };
+}
+
 // ── Função principal ──────────────────────────────────────────────────────────
 export async function computeMatchScore(input: MatchInput): Promise<MatchResult> {
   log.info("matching", "computeMatchScore start", { projectId: input.projectId, objective: input.objective });
@@ -272,8 +280,8 @@ export async function computeMatchScore(input: MatchInput): Promise<MatchResult>
     calcPlatformScore(p, niche, input.objective, input.budget, profile, campaigns)
   ).sort((a, b) => b.score - a.score);
 
-  const recommended  = scores[0];
-  const alternatives = scores.slice(1);
+  // O Match avalia a plataforma ESCOLHIDA; a de maior score vira so uma sugestao (melhorOpcao).
+  const { recommended, melhorOpcao, alternatives } = separarEscolhida(scores, input.platform);
 
   const creative = getCreativeRecommendations(niche, input.objective);
 
@@ -337,6 +345,7 @@ Seja direto, técnico e específico para o nicho. Máximo 120 palavras.`;
 
   return {
     recommended,
+    melhorOpcao,
     alternatives,
     topAngle:        creative.angle,
     topCreativeType: creative.creativeType,

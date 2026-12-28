@@ -193,11 +193,6 @@ export default function CampaignBuilder() {
   // generating e generatingRef substituídos por useSafeMutation
   const [matchResult, setMatchResult] = useState<any>(null);
   const [matchChave, setMatchChave] = useState<string>("");
-  // Mudou plataforma, objetivo, orçamento ou duração: o Match calculado antes não vale mais.
-  useEffect(() => {
-    if (matchResult && matchChave && matchChave !== chaveDoMatch(form)) { setMatchResult(null); setMatchChave(""); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.platform, form.objective, form.budget, form.duration]);
   const [matching, setMatching] = useState(false);
   const [segment, setSegment]   = useState<string>("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);   // reordenação por arrastar (Step 6)
@@ -262,6 +257,12 @@ export default function CampaignBuilder() {
   // Sem site, o destino cai em WhatsApp (wa.me) ou Página — nenhum dos dois usa pixel,
   // então "sem pixel" não deveria assustar quem só faz campanhas de WhatsApp.
   const hasWebsite = !!(clientProfile as any)?.websiteUrl;
+
+  // Mudou plataforma, objetivo, orçamento ou duração: o Match calculado antes não vale mais.
+  useEffect(() => {
+    if (matchResult && matchChave && matchChave !== chaveDoMatch(form)) { setMatchResult(null); setMatchChave(""); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.platform, form.objective, form.budget, form.duration]);
 
   const STEPS = ["Segmento", "Objetivo", "Plataforma", "Orçamento", "Detalhes", "Fotos", "Match IA", "Gerar"];
 

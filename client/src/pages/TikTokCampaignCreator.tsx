@@ -1,3 +1,4 @@
+import { opcoesDeDestinoTikTok } from "~shared/fluxoPorPlataforma";
 import React, { useState, useEffect } from "react";
 import { rotuloDeCta } from "~shared/ctaLabels";
 import { trpc } from "@/lib/trpc";
@@ -156,7 +157,7 @@ export default function TikTokCampaignCreator() {
             coverImageUrl,
             adText:         adText.trim(),
             callToAction,
-            landingPageUrl: websiteUrl,
+            landingPageUrl: opcoesDeDestinoTikTok(clientProfile)[0]?.url || websiteUrl,
           };
         })
       : form.ads;
@@ -393,6 +394,19 @@ export default function TikTokCampaignCreator() {
                 <option key={c} value={c}>{rotuloDeCta(c)}</option>)}
             </select>
             <label style={{ fontSize: 11, fontWeight: 600, color: "#64748b" }}>URL da Landing Page *</label>
+            {opcoesDeDestinoTikTok(clientProfile).length > 0 && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                {opcoesDeDestinoTikTok(clientProfile).map(o => (
+                  <button key={o.chave} type="button" onClick={() => setAd(i, "landingPageUrl", o.url)}
+                    style={{ fontSize: 11, fontWeight: 700, padding: "4px 10px", borderRadius: 16, cursor: "pointer",
+                      border: `1.5px solid ${ad.landingPageUrl === o.url ? "#010101" : "#cbd5e1"}`,
+                      background: ad.landingPageUrl === o.url ? "#010101" : "white",
+                      color: ad.landingPageUrl === o.url ? "white" : "#475569" }}>
+                    {o.chave === "whatsapp" ? "📱 " : "🔗 "}{o.rotulo}
+                  </button>
+                ))}
+              </div>
+            )}
             <input style={inp} value={ad.landingPageUrl}
               onChange={e => setAd(i, "landingPageUrl", e.target.value)} />
           </div>

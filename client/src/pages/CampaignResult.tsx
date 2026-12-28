@@ -1,3 +1,4 @@
+import { checklistDeLancamento, tituloDoTracking, bannerDePublicacao, acaoDePublicar, usaMeta, normalizarPlataforma } from "~shared/fluxoPorPlataforma";
 import { useLocation, useParams } from "wouter";
 import { cleanAICopy } from "@/lib/cleanAITraces";
 import { textoDeExibicao, ctaParaExibir, cortarNaPalavra } from "~shared/textoExibido";
@@ -2076,6 +2077,7 @@ export default function CampaignResult() {
             onClick={() => window.location.href = `/marketplace/publish?campaignId=${c.id}`}>
             🛒 Publicar no Marketplace
           </button>
+          {usaMeta((c as any).platform) && (<>
           <button
             onClick={() => {
               setOrganicMessage(generateOrganicMessage(c));
@@ -2108,6 +2110,7 @@ export default function CampaignResult() {
             className="btn-publish" style={{ background: checkingCompliance ? "#93c5fd" : "#1877f2", color: "white", fontWeight: 700, fontSize: 13, padding: "10px 20px", borderRadius: 10, border: "none", cursor: checkingCompliance ? "wait" : "pointer", transition: "all .2s ease" }}>
             {checkingCompliance ? "🔍 Verificando compliance..." : "📘 Publicar no Meta Ads"}
           </button>
+          </>)}
           <button
             onClick={() => setShowValidator(v => !v)}
             style={{ background: showValidator ? "#1e293b" : "var(--off)", color: showValidator ? "white" : "var(--black)",
@@ -2145,7 +2148,7 @@ export default function CampaignResult() {
               setLocation(`/projects/${projectId}/campaign/result/${id}/tiktok`);
             }}
             style={{ background: "#010101", color: "white", fontWeight: 700, fontSize: 13, padding: "10px 16px", borderRadius: 10, border: "none", cursor: "pointer" }}>
-            🎵 TikTok Ads
+            {normalizarPlataforma((c as any).platform) === "tiktok" ? "🎵 Publicar no TikTok Ads" : "🎵 TikTok Ads"}
           </button>
         </div>
       </div>
@@ -2877,7 +2880,7 @@ export default function CampaignResult() {
           <p style={{ fontSize: 14, fontWeight: 800, color: "white", marginBottom: 16 }}>🚀 Próximos passos</p>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             {[
-              { icon: "📘", label: "Publicar campanha",    action: "Clique em 'Publicar no Meta Ads'",           color: "#1877f2" },
+              { icon: "📘", label: "Publicar campanha",    action: acaoDePublicar((c as any).platform),           color: "#1877f2" },
               { icon: "🧪", label: "Testar criativos A/B", action: "Use variações de hook para testes A/B",      color: "#7c3aed" },
               { icon: "◈", label: "Ajustar orçamento",    action: "Revise o budget conforme CPL real pós-lançamento", color: "#d97706" },
               { icon: "👥", label: "Criar públicos",       action: "Adicione públicos lookalike após 50+ leads", color: "#16a34a" },
@@ -3093,14 +3096,7 @@ export default function CampaignResult() {
                   🚀 Checklist antes de ativar
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                  {[
-                    { ok: true,  label: "Criativos revisados e aprovados" },
-                    { ok: !!pageId?.trim(), label: "Página do Facebook selecionada" },
-                    { ok: true,  label: "Pixel Meta instalado no site" },
-                    { ok: true,  label: "Públicos configurados (TOF/MOF/BOF)" },
-                    { ok: true,  label: "URLs com UTM configuradas" },
-                    { ok: !!metrics, label: "Métricas de referência definidas" },
-                  ].map((item, i) => (
+                  {checklistDeLancamento((c as any).platform, { paginaSelecionada: !!pageId?.trim(), metricasDefinidas: !!metrics }).map(i => ({ ok: i.ok, label: i.rotulo })).map((item, i) => (
                     <div key={i} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <div style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0,
                         background: item.ok ? "#16a34a" : "#e2e8f0",
@@ -3630,7 +3626,7 @@ ${ctaParaExibir(sc.cta, (campaign as any)?.objective)}`); }}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
             {tracking.pixel && (
               <div style={{ background: "#fef9c3", border: "1px solid #fde68a", borderRadius: 10, padding: 16 }}>
-                <p style={{ fontSize: 12, fontWeight: 700, color: "#92400e", marginBottom: 10 }}>📌 Meta Pixel — Eventos obrigatórios</p>
+                <p style={{ fontSize: 12, fontWeight: 700, color: "#92400e", marginBottom: 10 }}>📌 {tituloDoTracking((c as any).platform)}</p>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                   {Array.isArray(tracking.pixel.events) && tracking.pixel.events.map((e: string, i: number) => (
                     <span key={i} style={{ fontSize: 11, fontWeight: 700, background: "white", border: "1px solid #fde68a", padding: "3px 10px", borderRadius: 6, color: "#92400e" }}>{e}</span>
@@ -3722,7 +3718,7 @@ ${ctaParaExibir(sc.cta, (campaign as any)?.objective)}`); }}
               🚀 Campanha gerada com sucesso!
             </p>
             <p style={{ fontSize: 13, color: "rgba(255,255,255,.7)", lineHeight: 1.5 }}>
-              Publique no Meta Ads ou volte ao projeto para criar outra campanha.
+              {bannerDePublicacao((c as any).platform)}
             </p>
             {/* Badge de motor gerador */}
             <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
