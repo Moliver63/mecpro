@@ -80,7 +80,8 @@ export function cartaoDoResumo(metrics: unknown, chave: "cpl" | "ctr" | "leads")
     const leads = leadsDaCampanha(metrics);
     return leads == null ? { texto: "—", numero: null, bruto } : { texto: formatarInteiro(leads), numero: leads, bruto: leads };
   }
-  const numero = numeroDaMetrica(bruto);
+  let numero = numeroDaMetrica(bruto);
+  if (numero == null && chave === "ctr") numero = ctrDerivado(metrics);
   if (numero == null) return { texto: "—", numero: null, bruto };
   if (chave === "cpl") return { texto: `R$ ${numero.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, numero, bruto };
   if (chave === "ctr") return { texto: `${numero.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`, numero, bruto };
@@ -145,4 +146,16 @@ export function kpiComLeadsDaCampanha(kpi: unknown, leads: number | null): strin
   const t = String(kpi ?? "");
   if (leads == null) return t;
   return t.replace(/(leads\s+mensais:\s*)\d[\d.]*\+?/i, `$1${formatarInteiro(leads)}`);
+}
+
+/**
+ * CTR que falta (838: cartao em "—") a partir de CPM e CPC da mesma campanha: CTR(%) = CPM / (10 x CPC).
+ * Conta direta, sem chute; so vale com as duas metricas presentes, plausiveis e o resultado dentro da faixa.
+ */
+export function ctrDerivado(metrics: unknown): number | null {
+  const cpm = metricaNumerica(metrics, "cpm"), cpc = metricaNumerica(metrics, "cpc");
+  if (cpm == null || cpc == null || cpc <= 0) return null;
+  if (cpm < FAIXA_PLAUSIVEL.cpm.min || cpm > FAIXA_PLAUSIVEL.cpm.max || cpc < FAIXA_PLAUSIVEL.cpc.min || cpc > FAIXA_PLAUSIVEL.cpc.max) return null;
+  const ctr = cpm / (10 * cpc);
+  return ctr >= FAIXA_PLAUSIVEL.ctr.min && ctr <= FAIXA_PLAUSIVEL.ctr.max ? Math.round(ctr * 100) / 100 : null;
 }

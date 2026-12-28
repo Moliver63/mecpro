@@ -20,6 +20,7 @@
  *   />
  */
 
+import { probabilidadeDeSucesso } from "@/lib/probabilidadeDeSucesso";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { rotuloDeCta, rotuloDeFormato, rotuloDeGatilho, humanizarCodigo } from "~shared/ctaLabels";
@@ -98,7 +99,8 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
   };
 
   const confColor = CONFIDENCE_COLOR[rec.confidenceLabel] || "#94a3b8";
-  const successColor = rec.successProbability >= 70 ? "#16a34a" : rec.successProbability >= 50 ? "#d97706" : "#dc2626";
+  const sucesso = probabilidadeDeSucesso(rec.successProbability);
+  const successColor = sucesso == null ? "#94a3b8" : sucesso >= 70 ? "#16a34a" : sucesso >= 50 ? "#d97706" : "#dc2626";
 
   return (
     <div style={{
@@ -133,8 +135,8 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
         </div>
       </div>
 
-      {/* Previsão de sucesso */}
-      <div style={{
+      {/* Previsão de sucesso: só aparece com número válido */}
+      {sucesso != null && <div style={{
         background: "white", borderRadius: 12, padding: "12px 16px",
         marginBottom: 14, display: "flex", alignItems: "center", gap: 14,
       }}>
@@ -142,16 +144,16 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
           <svg width="52" height="52" viewBox="0 0 52 52">
             <circle cx="26" cy="26" r="20" fill="none" stroke="#f1f5f9" strokeWidth="5" />
             <circle cx="26" cy="26" r="20" fill="none" stroke={successColor} strokeWidth="5"
-              strokeDasharray={`${(rec.successProbability / 100) * 125.6} 125.6`}
+              strokeDasharray={`${(sucesso / 100) * 125.6} 125.6`}
               strokeLinecap="round" transform="rotate(-90 26 26)" />
           </svg>
           <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <span style={{ fontSize: 12, fontWeight: 800, color: successColor }}>{rec.successProbability}%</span>
+            <span style={{ fontSize: 12, fontWeight: 800, color: successColor }}>{sucesso}%</span>
           </div>
         </div>
         <div>
           <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a" }}>
-            Previsão de sucesso: <span style={{ color: successColor }}>{rec.successProbability}%</span>
+            Previsão de sucesso: <span style={{ color: successColor }}>{sucesso}%</span>
           </div>
           <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
             Baseado nas campanhas que mais performaram neste segmento
@@ -162,7 +164,7 @@ export default function IntelligenceRecommendation({ platform, objective, niche,
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Parâmetros recomendados — grid compacto */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px,1fr))", gap: 8, marginBottom: 14 }}>
