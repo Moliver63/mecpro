@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { MessageCircle, X, MessageSquarePlus, History } from "lucide-react";
 import { ASSISTANT_IMAGE, useCampaignChat } from "@/hooks/useCampaignChat";
-import ChatConversationView, { AvatarIA } from "@/components/shared/ChatConversationView";
+import ChatConversationView from "@/components/shared/ChatConversationView";
+import { AvatarAnimado } from "@/components/AvatarAnimado";
+import { useEstadoDoAvatar } from "@/hooks/useEstadoDoAvatar";
 import ChatHistoryPanel from "@/components/shared/ChatHistoryPanel";
 
 /**
@@ -13,6 +15,8 @@ export default function CampaignChat() {
   const [open, setOpen] = useState(false);
   const [historicoAberto, setHistoricoAberto] = useState(false);
   const chat = useCampaignChat();
+  const ultimaMensagem = chat.messages[chat.messages.length - 1];
+  const estadoAvatar = useEstadoDoAvatar({ aberto: open, carregando: chat.loading, ultimaMensagem });
 
   useEffect(() => {
     const abrir = () => setOpen(true);
@@ -38,7 +42,7 @@ export default function CampaignChat() {
   return (
     <div className="campaign-chat-shell" role="dialog" aria-modal="true" aria-label="Assistente MecProAI">
       <header className="campaign-chat-header">
-        <AvatarIA />
+        <AvatarAnimado estado={estadoAvatar} tamanho={44} />
         <div className="campaign-chat-header-copy">
           <strong>Assistente MecProAI</strong>
           <span>Online - monte sua campanha conversando</span>

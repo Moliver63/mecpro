@@ -15,7 +15,7 @@ import { classificarErroDeGeracao, detalheSeguroDoErro, ERRO_GERACAO_SEM_CAMPANH
 
 export type EstadoDaGeracao =
   | { estado: "gerando"; iniciadoEm: number; etapa?: EtapaDaGeracao }
-  | { estado: "concluida"; iniciadoEm: number; campaignId: number }
+  | { estado: "concluida"; iniciadoEm: number; campaignId: number; concluidaEm: number }
   | { estado: "erro"; iniciadoEm: number; codigo: CodigoDeErroDeGeracao; detalhe?: string };
 
 const registro = new Map<string, EstadoDaGeracao>();
@@ -43,7 +43,7 @@ export function concluirGeracao(userId: number, projectId: number, iniciadoEm: n
   const atual = registro.get(chave(userId, projectId));
   // Uma geracao nova ja substituiu esta: nao sobrescreve.
   if (atual && atual.iniciadoEm !== iniciadoEm) return;
-  registro.set(chave(userId, projectId), { estado: "concluida", iniciadoEm, campaignId });
+  registro.set(chave(userId, projectId), { estado: "concluida", iniciadoEm, campaignId, concluidaEm: Date.now() });
 }
 export function falharGeracao(userId: number, projectId: number, iniciadoEm: number, erro: unknown): CodigoDeErroDeGeracao {
   let codigo = classificarErroDeGeracao(erro);
@@ -59,6 +59,22 @@ export function lerGeracao(userId: number, projectId: number, desde = 0, agora =
   if (v.estado === "concluida") return { estado: "concluida" as const, campaignId: v.campaignId };
   return { estado: "gerando" as const, ...andamentoDaEtapa(v.etapa) };
 }
+/**
+ * Resumo da atividade de geracao de UM usuario, para o avatar (JP): ha geracao rodando agora e quando a ultima
+ * campanha ficou pronta. So booleano e horario; nunca projeto, campanha ou texto. Mesma validade de 30 min.
+ */
+export function atividadeDeGeracaoDoUsuario(userId: number, agora = Date.now()): { gerando: boolean; concluidaEm: number | null; agora: number } {
+  let gerando = false;
+  let concluidaEm: number | null = null;
+  const prefixo = `${userId}:`;
+  for (const [k, v] of registro) {
+    if (!k.startsWith(prefixo) || agora - v.iniciadoEm > VALIDADE_MS) continue;
+    if (v.estado === "gerando") gerando = true;
+    if (v.estado === "concluida" && (concluidaEm == null || v.concluidaEm > concluidaEm)) concluidaEm = v.concluidaEm;
+  }
+  return { gerando, concluidaEm, agora };
+}
+
 export interface LogDeGeracao { error: (area: string, msg: string, dados?: Record<string, unknown>) => void }
 
 /**

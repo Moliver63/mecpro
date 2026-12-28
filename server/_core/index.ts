@@ -233,6 +233,23 @@ app.get('/api/campaigns/generation-status', async (req: any, res: any) => {
   } catch { res.json(null); }
 });
 
+// GET /api/campaigns/generation-activity — ha geracao rodando para ESTE usuario e quando a ultima terminou.
+// Alimenta o estado do avatar (pensando/comemorando). So booleano e horario, nada de projeto ou texto.
+app.get('/api/campaigns/generation-activity', async (req: any, res: any) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const token = req.cookies?.token || (req.headers.authorization || "").replace("Bearer ", "").trim();
+    if (!token) return res.json(null);
+    const { jwtVerify } = await import('jose');
+    const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
+    const { payload } = await jwtVerify(token, secret).catch(() => ({ payload: null }));
+    const userId = userIdDoPayload(payload);
+    if (!userId) return res.json(null);
+    const { atividadeDeGeracaoDoUsuario } = await import('../generationStatus');
+    res.json(atividadeDeGeracaoDoUsuario(userId));
+  } catch { res.json(null); }
+});
+
 // GET /api/campaigns/latest — verifica se campanha foi criada recentemente (polling pós-timeout)
 app.get('/api/campaigns/latest', async (req: any, res: any) => {
   try {
