@@ -24,7 +24,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 export type ProjetoListado = { id?: number; name?: string };
 
-export const projectTurn = new AsyncLocalStorage<{ projetos?: ProjetoListado[]; temMais?: boolean }>();
+export const projectTurn = new AsyncLocalStorage<{ projetos?: ProjetoListado[]; temMais?: boolean; contexto?: string }>();
 
 /** Registra a lista de projetos que a ferramenta devolveu neste turno. */
 export function registrarProjetosListados(resultado: unknown): void {

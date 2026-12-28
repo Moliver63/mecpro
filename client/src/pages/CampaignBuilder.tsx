@@ -916,6 +916,7 @@ export default function CampaignBuilder() {
                     objective={form.objective}
                     niche={currentNiche}
                     orcamentoInformado={form.budget}
+                    ctaDoPerfil={(clientProfile as any)?.productCTA ?? null}
                     sugestao={recPendente ? null : (recSugestao ?? null)}
                     onApply={(rec) => {
                       const plano = planejarAplicacao(form, rec, currentNiche);

@@ -694,7 +694,8 @@ export default function ClientProfile() {
         <button className="btn btn-lg btn-green" onClick={handleSubmit} disabled={saving || upsertMutation.isPending}>
           {saving || upsertMutation.isPending ? "Salvando..." : profile ? "💾 Atualizar perfil" : "💾 Salvar perfil"}
         </button>
-        {profile && (
+        {/* Só celebra quando o que está na tela é válido: com Empresa vazia o salvamento é bloqueado (quarta auditoria, 28/12). */}
+        {profile && !erroNome && !!nomeDaEmpresaValido(form.companyName) && (
           <div style={{
             background: "linear-gradient(135deg, var(--navy) 0%, #1a3a6e 100%)",
             borderRadius: 16, padding: "18px 24px", marginTop: 24,

@@ -13,3 +13,17 @@ Documento da feature: [AVATAR_ANIMADO.md](AVATAR_ANIMADO.md). Um commit por item
 - O avatar animado está só no cabeçalho do chat. O cartão de boas-vindas e a bolha flutuante seguem com a imagem estática.
 - Gerações feitas dentro do chat não passam pelo registro do servidor; nelas o "pensando" vem do carregamento do próprio chat.
 - Não testado em navegador real (autoplay, troca de vídeo, "reduzir movimento" no sistema): só tipos, build e testes.
+
+## Quarta auditoria (28/12, 08:38–08:47): correções da branch `correcao-auditoria4-28dez`
+
+Um commit por item, cada um com teste. Nada publicado ainda.
+
+1. Assistente recebe projetos e perfis da conta no prompt de cada turno (`server/chatContextoDaConta.ts`): até 8 projetos, campos cortados, falha na consulta não derruba o chat.
+2. Glossário: exemplo fora da faixa plausível some e "(histórico real)" não é afirmado (`exemploDoGlossario`).
+3. Leads: uma leitura só (`leadsDaCampanha`) para Resumo, projeção de ROI e plano semanal; o "60+" fixo saiu.
+4. "Previsão de sucesso" só aparece com número válido; CTR ausente é derivado de CPM e CPC (`ctrDerivado`).
+5. Recomendação Inteligente: o CTA do perfil vence a sugestão do segmento.
+6. Perfil: o banner "Perfil salvo" só aparece com nome da empresa válido e sem erro.
+7. Prévias de anúncio: corte na palavra inteira, nota colada separada ("4,9/5 de"), acentos em "condições".
+
+Fora deste lote: Módulos 2 e 3 (dependem de dados de concorrentes), lentidão (medir antes), /messages (módulo planejado), login por senha (decisão do Michel).
