@@ -4,6 +4,8 @@
  * texto legivel em vez de aparecer em caixa alta com sublinhado.
  */
 export const ROTULO_CTA: Record<string, string> = {
+  AGENDAR_VISITA: "Agendar visita", FALAR_COM_CORRETOR: "Falar com um corretor", FALAR_COM_ESPECIALISTA: "Falar com um especialista",
+  SOLICITAR_ORCAMENTO: "Pedir orçamento", QUERO_SABER_MAIS: "Quero saber mais", FALAR_NO_WHATSAPP: "Conversar no WhatsApp",
   LEARN_MORE: "Saiba mais", SHOP_NOW: "Comprar agora", BUY_NOW: "Comprar agora", SIGN_UP: "Cadastre-se",
   CONTACT_US: "Fale conosco", GET_OFFER: "Ver oferta", DOWNLOAD: "Baixar", DOWNLOAD_NOW: "Baixar agora",
   BOOK_NOW: "Reservar agora", SUBSCRIBE: "Inscreva-se", WATCH_MORE: "Assistir mais", SEND_MESSAGE: "Enviar mensagem",

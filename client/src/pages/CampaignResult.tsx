@@ -2517,7 +2517,7 @@ export default function CampaignResult() {
                     </div>
                     <div>
                       <label style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 4 }}>CTA</label>
-                      <input value={editDraft.cta ?? cr.cta ?? ""} onChange={e => setEditDraft((d: any) => ({ ...d, cta: e.target.value }))}
+                      <input value={editDraft.cta ?? ctaParaExibir(cr.cta, (campaign as any)?.objective)} onChange={e => setEditDraft((d: any) => ({ ...d, cta: e.target.value }))}
                         placeholder="Botão de ação (ex: Saiba Mais)" className="input input-sm w-full" />
                     </div>
                     <div>
@@ -3522,7 +3522,7 @@ export default function CampaignResult() {
 
 ${sc.body}
 
-${sc.cta}`); }}
+${ctaParaExibir(sc.cta, (campaign as any)?.objective)}`); }}
                       style={{ fontSize: 10, background: "#ede9fe", color: "#6d28d9", border: "none", borderRadius: 6, padding: "3px 8px", cursor: "pointer", fontWeight: 700 }}>
                       📋 Copiar
                     </button>
