@@ -1404,6 +1404,38 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
     }
   );
 
+  // ── get_generation_status: estado da geracao e id da campanha quando ela termina ──────────────
+  server.registerTool(
+    "get_generation_status",
+    {
+      title: "Estado da geração de campanha",
+      description:
+        "Consulta se a geração de campanha de um projeto ainda está rodando, terminou ou falhou. " +
+        "Use depois de generate_campaign responder 'gerando'. Quando termina, devolve o id da campanha. " +
+        "Só leitura.",
+      inputSchema: { projectId: z.number().int().positive() },
+    },
+    async ({ projectId }) => {
+      if (!hasScope(scope, "read")) return scopeErrorContent("read", scope);
+      const project: any = await db.getProjectById(projectId);
+      if (!project || project.userId !== userId) {
+        return { content: [{ type: "text", text: `Projeto ${projectId} não encontrado ou não pertence a este usuário.` }], isError: true };
+      }
+      const { lerGeracao } = await import("./generationStatus");
+      const leitura: any = lerGeracao(userId, projectId);
+      if (!leitura) {
+        return { content: [{ type: "text", text: "Nenhuma geração recente neste projeto. Confira list_campaigns para ver as campanhas existentes." }], structuredContent: { estado: "nenhuma", projectId, campaignId: null } };
+      }
+      if (leitura.estado === "concluida") {
+        return { content: [{ type: "text", text: `Geração concluída. Campanha id ${leitura.campaignId}. Ainda não publicada na Meta.` }], structuredContent: { estado: "concluida", projectId, campaignId: leitura.campaignId } };
+      }
+      if (leitura.estado === "erro") {
+        return { content: [{ type: "text", text: `A geração falhou: ${leitura.mensagem}` }], structuredContent: { estado: "erro", projectId, campaignId: null, codigo: leitura.codigo, mensagem: leitura.mensagem } };
+      }
+      return { content: [{ type: "text", text: `Ainda gerando (etapa ${leitura.indice} de ${leitura.total}: ${leitura.rotulo}). Consulte de novo em instantes.` }], structuredContent: { estado: "gerando", projectId, campaignId: null, etapa: leitura.etapa, percentual: leitura.percentual } };
+    }
+  );
+
   // ── generate_campaign (melhorado: timeout inclui upload) ───────────────
   server.registerTool(
     "generate_campaign",
@@ -1416,7 +1448,7 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
         "da campanha. Chame assess_campaign_briefing antes para saber se precisa perguntar " +
         "objetivo, orcamento, destino, publico, oferta ou foto destaque. Chame set_client_profile " +
         "antes, se o projeto ainda não tiver perfil preenchido — a qualidade da copy depende disso. " +
-        "Pode demorar até 50s (é IA real gerando).",
+        "Responde em até ~40s: se a geração ainda estiver rodando, devolve estado 'gerando' (sem erro de tempo) e a geração segue no servidor; use get_generation_status para obter o id da campanha.",
       inputSchema: {
         projectId: z.number().int().positive(),
         name: z.string().describe("Nome da campanha."),
@@ -1511,11 +1543,6 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
       const totalRealImages = (input.uploadedImages?.length || 0) + (input.realPhotosBase64?.length || 0);
       const timeoutMs = Math.min(50_000 + totalRealImages * 4_000, 120_000);
       const startTime = Date.now();
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error(
-          `A geração demorou mais que o esperado (>${Math.round(timeoutMs / 1000)}s). Verifique list_campaigns em alguns segundos — ela pode ter sido criada com sucesso mesmo assim.`
-        )), timeoutMs)
-      );
 
       // ── Sobe fotos reais em base64 pro Cloudinary ───────────────────────
       const uploadedFromUrl: string[] = [];
@@ -1652,7 +1679,11 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
       // falhar, nao derruba nada — ver conselhoDeFaixaEtaria.
       const conselhoPromise = conselhoDeFaixaEtaria({ min: input.ageMin, max: input.ageMax });
 
-      const campaignPromise = generateCampaign({
+      // Estado real da geracao (mesmo registro da interface): a MCP responde "gerando" em vez de erro de tempo.
+      const { iniciarGeracao, acompanharGeracao, registrarEtapa, lerGeracao, ESPERA_MAXIMA_DA_MCP_MS, respostaDeGeracaoEmAndamento } = await import("./generationStatus");
+      const iniciadoEm = iniciarGeracao(userId, input.projectId);
+      const campaignPromiseBruta = generateCampaign({
+        onEtapa: (etapa: any) => registrarEtapa(userId, input.projectId, iniciadoEm, etapa),
         projectId: input.projectId, userId, name: input.name, objective: input.objective,
         platform: input.platform, budget: input.budget, duration: input.duration,
         extraContext: segmentContext, ageMin: input.ageMin, ageMax: input.ageMax,
@@ -1664,8 +1695,17 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
         numCreatives: input.numCreatives,
       } as any);
 
+      const campaignPromise = acompanharGeracao(userId, input.projectId, iniciadoEm, campaignPromiseBruta, log as any);
+      campaignPromise.catch(() => {}); // a geracao segue no servidor mesmo depois da resposta; evita unhandled rejection
+      const ainda = Symbol("gerando");
       try {
-        const campaign: any = await Promise.race([campaignPromise, timeoutPromise]);
+        const espera = Math.max(1_000, Math.min(ESPERA_MAXIMA_DA_MCP_MS, timeoutMs) - (Date.now() - startTime));
+        const resultadoDaEspera: any = await Promise.race([campaignPromise, new Promise((r) => setTimeout(() => r(ainda), espera))]);
+        if (resultadoDaEspera === ainda) {
+          const r = respostaDeGeracaoEmAndamento(input.projectId, input.name, lerGeracao(userId, input.projectId, iniciadoEm));
+          return { content: [{ type: "text", text: r.text }], structuredContent: { ...r.structured, qualityGateReport: gateReport } };
+        }
+        const campaign: any = resultadoDaEspera;
         const elapsed = Date.now() - startTime;
         const aiResponse = (() => { try { return JSON.parse(campaign.aiResponse || "{}"); } catch { return {}; } })();
         const conselho = await conselhoPromise.catch(() => null);

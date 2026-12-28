@@ -104,3 +104,30 @@ export function acompanharGeracao<T extends { id?: unknown } | null | undefined>
 }
 
 export function _limparParaTeste() { registro.clear(); }
+
+/** Quanto a MCP espera a geracao antes de responder "gerando" (o cliente MCP corta em ~50 s; sobra folga para upload e resposta). */
+export const ESPERA_MAXIMA_DA_MCP_MS = 40_000;
+
+/**
+ * Resposta da MCP quando a geracao ainda roda: nunca erro de tempo. A campanha so ganha id ao ser salva, entao o id
+ * vem como `null` ate la; `get_generation_status` devolve o id quando a geracao termina.
+ */
+export function respostaDeGeracaoEmAndamento(projectId: number, name: string, leitura: ReturnType<typeof lerGeracao>) {
+  const etapa = leitura && leitura.estado === "gerando" ? leitura : null;
+  const passo = etapa ? ` (etapa ${etapa.indice} de ${etapa.total}: ${etapa.rotulo})` : "";
+  return {
+    text:
+      `A campanha "${name}" ainda está sendo gerada${passo}. A geração continua no servidor e não deu erro de tempo. ` +
+      `Em cerca de 1 minuto, chame get_generation_status com projectId ${projectId} para receber o id da campanha, ` +
+      `ou confira list_campaigns. Ainda não publicada na Meta.`,
+    structured: {
+      estado: "gerando" as const,
+      campaignId: null as number | null,
+      projectId,
+      name,
+      etapa: etapa?.etapa ?? null,
+      percentual: etapa?.percentual ?? null,
+      proximoPasso: `get_generation_status(projectId=${projectId})`,
+    },
+  };
+}
