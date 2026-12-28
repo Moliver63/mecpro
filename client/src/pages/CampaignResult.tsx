@@ -35,7 +35,7 @@ import {
 } from "@/lib/placementGuidance";
 import { isRedundantHookText } from "../../../shared/campaignCopyQuality";
 import { leadsDoTexto, roiEmTexto, formatarInteiro } from "../../../shared/roiEstimado";
-import { cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
+import { sanearMetricas, cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
 
 const BR_STATE_OPTIONS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 const COUNTRY_OPTIONS = [
@@ -1355,7 +1355,9 @@ export default function CampaignResult() {
   const targetingConfig = extra?.targetingConfig || null;
   const leadFormDraft = extra?.leadFormDraft || null;
   const publishPreferences = extra?.publishPreferences || null;
-  const metrics      = extra?.metrics      || null;
+  const metricasSaneadas = sanearMetricas(extra?.metrics || null);
+  const metrics      = metricasSaneadas.metrics;
+  const avisosDeMetrica = metricasSaneadas.avisos;
   const glossary     = extra?.glossary     || null;
   const suggestedName = extra?.campaignName || null;
   const hooks        = extra?.hooks        || null;
@@ -3180,6 +3182,13 @@ export default function CampaignResult() {
         );
       })()}
 
+
+      {avisosDeMetrica.length > 0 && (
+        <div role="alert" style={{ marginBottom: 16, padding: "10px 14px", borderRadius: 10, background: "#fffbeb", border: "1px solid #fcd34d", fontSize: 13, color: "#92400e" }}>
+          {avisosDeMetrica.map(a => <div key={a}>{a}</div>)}
+          <div style={{ marginTop: 4, opacity: .8 }}>As estimativas dessa campanha vieram inconsistentes. Gere de novo ou use os dados reais depois de publicar.</div>
+        </div>
+      )}
 
       {/* ════ BLOCO DE DECISÃO: O QUE FAZER AGORA ════ */}
       {(() => {

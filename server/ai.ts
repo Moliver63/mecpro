@@ -7,6 +7,7 @@ import { verificarOrcamentoDoRascunho, rebalancearConjuntos, ajustarConjuntosAoD
 import { callOpenRouterFallback, OPENROUTER_FALLBACK_MODEL } from "./openRouterFallback";
 import { urlDoCliente, urlDoClienteComMetodo } from "./googleAdsApi";
 import { GeminiCredentialHealth, redactProviderSecrets } from "./providerSafety";
+import { sanearMetricas, numeroDaMetrica } from "../shared/campaignMetrics";
 import { logTokens, estimateTokens } from "./tokenTelemetry";
 import { buildCacheKey, getCachedResponse, setCachedResponse, cleanExpiredCache, type CacheMeta } from "./aiCache";
 
@@ -8638,8 +8639,12 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
 
   try {
     const responseObj = aiResponse ? JSON.parse(aiResponse) : {};
+    // Metricas estimadas implausiveis (ex.: CPC maior que o CPL) nao sao gravadas.
+    const saneadas = responseObj?.metrics ? sanearMetricas(responseObj.metrics) : null;
+    if (saneadas?.avisos.length) log.warn("ai", "Metricas estimadas implausiveis descartadas", { projectId: input.projectId, avisos: saneadas.avisos });
     aiResponse = JSON.stringify({
       ...responseObj,
+      ...(saneadas ? { metrics: saneadas.metrics, ...(saneadas.avisos.length ? { avisosDeMetrica: saneadas.avisos } : {}) } : {}),
       factValidation,
       postGenerationQualityGate: postGenerationGate,
       budgetViability,
@@ -8747,9 +8752,10 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
       const m = aiResp?.metrics || {};
       const metrics: any = {
         impressions: 0, clicks: 0, spend: 0, roas: 0, conversions: 0, leads: 0,
-        ctr: parseFloat(String(m.estimatedCTR  || "").replace(/[^0-9.]/g, "") || "2.5"),
-        cpc: parseFloat(String(m.estimatedCPC  || "").replace(/[^0-9.]/g, "") || "0.80"),
-        cpm: parseFloat(String(m.estimatedCPM  || "").replace(/[^0-9.]/g, "") || "15"),
+        // numeroDaMetrica le "R$ 1,20" como 1,2 (antes a virgula sumia e virava 120).
+        ctr: numeroDaMetrica(m.estimatedCTR) ?? 2.5,
+        cpc: numeroDaMetrica(m.estimatedCPC) ?? 0.80,
+        cpm: numeroDaMetrica(m.estimatedCPM) ?? 15,
       };
 
       const score    = calculateScore(context, metrics);
