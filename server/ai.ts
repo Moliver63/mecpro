@@ -1983,6 +1983,8 @@ async function ultimoRecursoDaGeracao(prompt: string, opts: { systemInstruction?
       return orText;
     }
   }
+  // Painel de Configuracoes: a geracao esgotou todos os provedores (antes so o chat alimentava o estado).
+  import("./aiProviderStatus.js").then(m => m.anotarFalhaTotalDaGeracao()).catch(() => {});
   if (opts.semMock) {
     log.warn("ai", "PROVIDERS_UNAVAILABLE: todos os provedores falharam; sem mock para esta geração", { motivo });
     throw new ProvidersUnavailableError();
@@ -2016,7 +2018,12 @@ export async function gemini(
 ): Promise<string> {
   // Primeira tentativa usa semáforo para limitar concorrência
   if (retryCount === 0) {
-    return withGeminiSemaphore(() => _geminiImpl(prompt, opts, 0));
+    const status = await import("./aiProviderStatus.js");
+    const antes = status.contagemDeFalhasTotaisDaGeracao();
+    const texto = await withGeminiSemaphore(() => _geminiImpl(prompt, opts, 0));
+    // Respondeu sem esgotar a cadeia: a geracao esta de pe, limpa a falha que ela mesma tinha marcado.
+    if (status.contagemDeFalhasTotaisDaGeracao() === antes) status.limparFalhaTotalDaGeracao();
+    return texto;
   }
   return _geminiImpl(prompt, opts, retryCount);
 }

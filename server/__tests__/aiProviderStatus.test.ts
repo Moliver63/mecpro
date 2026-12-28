@@ -57,3 +57,35 @@ test("Settings.tsx nao tem mais selo 'Ativo' fixo e o router so devolve provedor
   const rota = readFileSync(new URL("../_core/router.ts", import.meta.url), "utf8");
   assert.match(rota, /provedores: ehAdmin \? saude\.provedores : undefined/);
 });
+
+// ── P0-5 (lacuna): a falha total da GERACAO tambem muda o painel ───────────
+import { anotarFalhaTotalDaGeracao as _falhaGer, limparFalhaTotalDaGeracao as _limpaGer, ultimaTentativaDe as _ultima, _limparTentativasParaTeste as _zera, classificarSaudeDaIA as _classif, anotarTentativaDeProvedor as _anota, PROVEDORES_DA_GERACAO } from "../aiProviderStatus";
+import { readFileSync as _ler } from "node:fs";
+
+const todosOk = PROVEDORES_DA_GERACAO.map((id) => ({ id: id as string, motivo: "ok" as const, ultima: _ultima(id) }));
+
+test("P0-5: geracao sem nenhum provedor marca todos como falha e o painel deixa de dizer 'ativo'", () => {
+  _zera();
+  assert.equal(_classif(todosOk.map((p) => ({ ...p, ultima: _ultima(p.id) }))).estado, "ativo");
+  _falhaGer();
+  const s = _classif(PROVEDORES_DA_GERACAO.map((id) => ({ id: id as string, motivo: "ok" as const, ultima: _ultima(id) })));
+  assert.equal(s.estado, "fora");
+  assert.match(s.mensagem, /fora do ar/);
+});
+
+test("P0-5: quando a geracao volta, so a falha dela e apagada; falha do chat fica", () => {
+  _zera();
+  _anota({ provedor: "groq", resultado: "falha", codigoErro: "timeout" });
+  _falhaGer();
+  _limpaGer();
+  assert.equal(_ultima("gemini"), undefined);
+  assert.equal(_ultima("groq")?.codigoErro, "timeout", "a falha do chat volta");
+});
+
+test("P0-5: ai.ts avisa o painel nos dois fins (esgotou tudo / voltou a funcionar) sem guardar mensagem de erro", () => {
+  const ai = _ler(new URL("../ai.ts", import.meta.url), "utf8");
+  assert.match(ai, /anotarFalhaTotalDaGeracao\(\)/);
+  assert.match(ai, /limparFalhaTotalDaGeracao\(\)/);
+  const st = _ler(new URL("../aiProviderStatus.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(st.slice(st.indexOf("anotarFalhaTotalDaGeracao"), st.indexOf("limparFalhaTotalDaGeracao")), /message|error\b/i);
+});

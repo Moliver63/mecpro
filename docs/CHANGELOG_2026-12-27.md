@@ -151,3 +151,8 @@ Pendentes (decisao do Michel ou fora do escopo):
 ## Ajuste 2 do P1-3 (Michel, 27/12 20:53): um mapa de CTA só
 - AdPreviewPanel, LiveAdPreviewModal, FacebookCampaignCreator, TikTokCampaignCreator (mostrava "SHOP NOW"), GoogleCampaignCreator e o texto do post em CampaignResult passam a usar `rotuloDeCta` de `shared/ctaLabels.ts`. Os mapas próprios foram removidos (BOOK_TRAVEL entrou no mapa único). Os rótulos de alguns CTAs mudaram de redação para a do mapa único (ex.: SHOP_NOW agora é "Comprar agora" em todo lugar). O texto do post perdeu os emojis por CTA.
 - Teste `ctaSemCodigoNaTela.test.ts`: varre `client/src` e falha se aparecer mapa próprio código→rótulo, CTA exibido com `_` trocado por espaço, ou código sem rótulo no mapa único.
+
+## P0-5 lacunas: provedor de IA e status "Ativo"
+- Já existiam: cadeia de provedores do chat com fallback (Gemini → Cloudflare → DeepSeek → Groq → OpenRouter), a geração de campanha com fallback (DeepSeek → Groq → Genspark → Claude → OpenRouter) e o estado de Configurações calculado por configuração, pausa e última tentativa (não mais "Ativo" fixo).
+- Lacuna fechada: o estado só enxergava as tentativas do CHAT. Se a geração esgotava todos os provedores, o painel seguia "Ativo". Agora a geração que não encontra nenhum provedor marca todos como falha recente (`anotarFalhaTotalDaGeracao`) e o painel mostra "fora do ar"; quando uma geração volta a responder, só a falha que ela própria marcou é desfeita e a falha anterior do chat volta. Nada de mensagem de erro ou chave é guardado.
+- Limite: não há sondagem ativa ("ping") dos provedores: o estado vem de tentativas reais (janela de 15 min) e de configuração. Uma sondagem periódica gasta cota; só faço se você pedir.

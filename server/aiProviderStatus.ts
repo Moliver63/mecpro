@@ -73,8 +73,35 @@ export function anotarTentativaDeProvedor(e: { provedor: string; resultado: stri
     ultimas.set(id, { resultado: e.resultado as TentativaRegistrada["resultado"], codigoErro: e.codigoErro ? (CODIGOS.test(String(e.codigoErro)) ? String(e.codigoErro) : "desconhecido") : undefined, em: agora });
   } catch { /* passivo */ }
 }
+
+/** Provedores que a geracao de campanha (server/ai.ts) tenta, no mesmo vocabulario do painel. */
+export const PROVEDORES_DA_GERACAO = ["gemini", "cloudflare", "deepseek", "groq", "openrouter"] as const;
+const DA_GERACAO = new Map<string, TentativaRegistrada | undefined>(); // id -> o que havia antes (volta ao limpar)
+let _falhasTotaisDaGeracao = 0;
+export const contagemDeFalhasTotaisDaGeracao = () => _falhasTotaisDaGeracao;
+
+/**
+ * P0-5: a geracao de campanha percorreu TODOS os provedores e nenhum respondeu. O painel de Configuracoes
+ * so enxergava o chat, entao mostrava "Ativo" com a geracao fora do ar. Marca cada provedor como falha recente.
+ */
+export function anotarFalhaTotalDaGeracao(agora: number = Date.now()): void {
+  _falhasTotaisDaGeracao++;
+  for (const id of PROVEDORES_DA_GERACAO) {
+    if (!DA_GERACAO.has(id)) DA_GERACAO.set(id, ultimas.get(id));
+    ultimas.set(id, { resultado: "falha", codigoErro: "sem_resposta", em: agora });
+  }
+}
+
+/** Uma geracao voltou a funcionar: apaga so as falhas que a propria geracao marcou (as do chat ficam). */
+export function limparFalhaTotalDaGeracao(): void {
+  for (const [id, antes] of [...DA_GERACAO]) {
+    if (ultimas.get(id)?.codigoErro === "sem_resposta") { if (antes) ultimas.set(id, antes); else ultimas.delete(id); }
+    DA_GERACAO.delete(id);
+  }
+}
+
 export function ultimaTentativaDe(id: string): TentativaRegistrada | undefined { return ultimas.get(id); }
-export function _limparTentativasParaTeste(): void { ultimas.clear(); }
+export function _limparTentativasParaTeste(): void { ultimas.clear(); DA_GERACAO.clear(); _falhasTotaisDaGeracao = 0; }
 
 /** Stripe/Resend: so se a configuracao existe. Nao sabemos se o servico externo esta no ar, e nao fingimos saber. */
 export type ConfigDeServico = "configurado" | "nao_configurado";
