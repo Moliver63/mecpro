@@ -1,6 +1,7 @@
 import { useLocation, useParams } from "wouter";
 import { cleanAICopy } from "@/lib/cleanAITraces";
 import { textoDeExibicao, ctaParaExibir, cortarNaPalavra } from "~shared/textoExibido";
+import { avisosDoCriativo } from "~shared/avisosDoCriativo";
 import PlacementSelector from "@/components/PlacementSelector";
 import { PlacementPresetSelector } from "@/components/PlacementPresetSelector";
 import VSLGeneratorPanel from "@/components/VSLGeneratorPanel";
@@ -2485,6 +2486,11 @@ export default function CampaignResult() {
               };
               return (
               <div key={i} style={{ border: "1px solid var(--border)", borderRadius: 14, padding: "14px 16px", marginBottom: 14, background: i === 0 ? "var(--green-l)" : "white" }}>
+                {avisosDoCriativo(cr).map((aviso) => (
+                  <div key={aviso} role="alert" style={{ marginBottom: 10, padding: "8px 12px", borderRadius: 8, background: "#fffbeb", border: "1px solid #fcd34d", fontSize: 12, fontWeight: 600, color: "#92400e" }}>
+                    ⚠ Criativo {i + 1}: {aviso}
+                  </div>
+                ))}
                 {editingCreative === i ? (
                   <div style={{ display: "grid", gridTemplateColumns: "clamp(120px,18%,160px) 1fr", gap: 16, alignItems: "start" }}>
                     {/* Preview da imagem mantido durante edição */}

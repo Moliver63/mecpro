@@ -2,6 +2,7 @@ import { auditCarouselCreatives, campanhaTemMidiaPublicavel } from "./carouselAu
 import { lerTextoDoCriativo } from "./offerDivergenceFix";
 import { avaliarIntegridade, paraDivergencia, descreverDivergencia, type DivergenciaDeOferta } from "./campaignPublishIntegrity";
 import { diagnosticarRevisao, descreverDiagnostico, factsDaCampanha } from "./creativeReview";
+import { criativosSemMidia } from "./imagemDoCriativo";
 import { analisarTextosDaCampanha } from "./limitesDeTextoMeta";
 import { planoDeOrcamento } from "../shared/adSetBudgetPlan";
 
@@ -183,6 +184,19 @@ export function pendenciasLocaisParaPublicar(campaign: any): PendenciaDePublicac
       tipo: "sem_imagem", criativos: [], acao: "enviar_imagem",
       titulo: "Nenhuma imagem ou vídeo encontrado nos criativos — não é possível publicar sem mídia.",
       detalhes: [],
+    });
+  }
+
+  // Card sem imagem nem video (geracao falhou duas vezes, teste 28/12, campanha 839, card 3): bloqueia a publicacao
+  // dele, mesmo que os outros tenham midia. Sem isso a campanha subia com um card vazio.
+  // So os cards MARCADOS por falha de geracao (`imageFailed`): campanhas antigas com card sem midia seguem como antes
+  // (a publicacao escolhe os cards que tem midia; ver campanha 817).
+  const semMidia = criativosSemMidia(creatives).filter((i) => creatives[i]?.imageFailed === true);
+  if (semMidia.length) {
+    pendencias.push({
+      tipo: "sem_imagem", criativos: semMidia, acao: "enviar_imagem",
+      titulo: `${semMidia.length} criativo(s) sem imagem ou vídeo: ${semMidia.join(", ")}. Gere de novo ou envie uma foto antes de publicar.`,
+      detalhes: semMidia.map((i) => `Criativo ${i}: ${creatives[i]?.imageError || "sem imagem nem vídeo"}`),
     });
   }
 
