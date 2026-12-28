@@ -8,6 +8,7 @@ import { callOpenRouterFallback, OPENROUTER_FALLBACK_MODEL } from "./openRouterF
 import { urlDoCliente, urlDoClienteComMetodo } from "./googleAdsApi";
 import { GeminiCredentialHealth, redactProviderSecrets } from "./providerSafety";
 import { sanearMetricas, numeroDaMetrica } from "../shared/campaignMetrics";
+import { gerarComUmaRetentativa, limparFalhaDeImagem, marcarFalhaDeImagem } from "./imagemDoCriativo";
 import { logTokens, estimateTokens } from "./tokenTelemetry";
 import { buildCacheKey, getCachedResponse, setCachedResponse, cleanExpiredCache, type CacheMeta } from "./aiCache";
 
@@ -10251,8 +10252,24 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
         anyGenerated = true;
       }
     }
+    if (!creative.feedImageUrl) {
+      // Primeiro card sem imagem de feed: uma nova tentativa; se falhar, marca e bloqueia (mesma regra dos demais).
+      const { url, tentativas } = await gerarComUmaRetentativa(() => Promise.race([
+        generateAdImage(creative, context.segment, context.objective, config, "feed", {
+          confirmedVisualFacts: context.campaignFacts?.verifiedFacts,
+          productName: context.productName, productService: context.productService, niche: context.niche, city: context.city,
+        }),
+        new Promise<null>(resolve => setTimeout(() => resolve(null), TIMEOUT_MS)),
+      ]));
+      if (url) { creative.feedImageUrl = url; anyGenerated = true; }
+      else {
+        marcarFalhaDeImagem(creative, tentativas + 1);
+        log.warn("ai", "Imagem do primeiro criativo nao foi gerada apos nova tentativa — card marcado e bloqueado para publicar", { tentativas: tentativas + 1 });
+      }
+    }
     if (anyGenerated) {
       creative.imageUpdatedAt = new Date().toISOString();
+      if (creative.feedImageUrl) limparFalhaDeImagem(creative);
       // Fallback: se stories não gerou mas feed sim, usa feed como stories
       // (Meta aceita imagens feed em stories; melhor que deixar vazio)
       if (!creative.storyImageUrl && creative.feedImageUrl) {
@@ -10276,7 +10293,9 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
       const batch = remainingIndexes.slice(i, i + IMAGE_BATCH_SIZE);
       await Promise.all(batch.map(async (index) => {
         const c = scored[index];
-        const url = await Promise.race([
+        // Uma nova tentativa quando falha; se falhar de novo, o card fica marcado e a publicacao dele e bloqueada
+        // (teste pos-deploy 28/12, campanha 839: o card 3 saiu sem imagem e sem nenhum aviso).
+        const { url, tentativas } = await gerarComUmaRetentativa(() => Promise.race([
           generateAdImage(c, context.segment, context.objective, config, "feed", {
               confirmedVisualFacts: context.campaignFacts?.verifiedFacts,
               productName:    context.productName,
@@ -10285,8 +10304,12 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
               city:           context.city,
             }),
           new Promise<null>(resolve => setTimeout(() => resolve(null), 20000)),
-        ]);
-        if (url) { c.feedImageUrl = url; c.imageUpdatedAt = new Date().toISOString(); }
+        ]));
+        if (url) { c.feedImageUrl = url; c.imageUpdatedAt = new Date().toISOString(); limparFalhaDeImagem(c); }
+        else {
+          marcarFalhaDeImagem(c, tentativas);
+          log.warn("ai", "Imagem do criativo nao foi gerada apos nova tentativa — card marcado e bloqueado para publicar", { index, tentativas });
+        }
       }));
       // Respiro entre lotes — evita que o próximo lote chegue no provider
       // no mesmo instante que o anterior terminou (mitiga rate limit).
