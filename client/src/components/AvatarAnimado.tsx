@@ -20,11 +20,16 @@ export interface AvatarAnimadoProps {
  */
 export function AvatarAnimado({ estado, config = AVATAR_PADRAO, tamanho = 44, className, reduzirMovimento }: AvatarAnimadoProps) {
   const [tocando, setTocando] = useState<string | null>(null);
+  // Vídeos que faltam ou não decodificam: o estado cai na imagem parada, sem erro na tela e sem nova tentativa.
+  const [falhas, setFalhas] = useState<ReadonlySet<string>>(() => new Set());
+  const falhou = (s: string) => setFalhas((a) => (a.has(s) ? a : new Set(a).add(s)));
   const reduzirDoSistema = useReduzirMovimento();
   // "Reduzir movimento": só a imagem parada. Nenhum vídeo é criado, tocado nem baixado.
   const semMovimento = reduzirMovimento ?? reduzirDoSistema;
-  const src = semMovimento ? null : fonteDoVideo(config.videos, estado);
-  const proximo = semMovimento ? null : fonteParaPrecarregar(config.videos, estado);
+  const candidato = semMovimento ? null : fonteDoVideo(config.videos, estado);
+  const src = candidato && !falhas.has(candidato) ? candidato : null;
+  const candidatoProximo = semMovimento ? null : fonteParaPrecarregar(config.videos, estado);
+  const proximo = candidatoProximo && !falhas.has(candidatoProximo) ? candidatoProximo : null;
 
   return (
     <div
@@ -52,9 +57,10 @@ export function AvatarAnimado({ estado, config = AVATAR_PADRAO, tamanho = 44, cl
           aria-hidden="true"
           tabIndex={-1}
           onPlaying={() => setTocando(src)}
+          onError={() => falhou(src)}
         />
       )}
-      {proximo && <video key={`proximo:${proximo}`} src={proximo} muted playsInline preload="auto" hidden aria-hidden="true" tabIndex={-1} />}
+      {proximo && <video key={`proximo:${proximo}`} src={proximo} muted playsInline preload="auto" hidden aria-hidden="true" tabIndex={-1} onError={() => falhou(proximo)} />}
     </div>
   );
 }

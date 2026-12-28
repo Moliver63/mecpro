@@ -1,0 +1,7 @@
+Vídeos do avatar JP (um arquivo por estado, nomes exatos):
+
+  parado.mp4  acenando.mp4  pensando.mp4  comemorando.mp4  falando.mp4
+
+Regras: MP4 H.264, sem áudio, curto, em loop, quadrado, no máximo 1,5 MB cada.
+Faltando algum arquivo, o estado mostra a imagem parada (jp.jpg), sem erro.
+Detalhes e comando de compressão: docs/AVATAR_ANIMADO.md
