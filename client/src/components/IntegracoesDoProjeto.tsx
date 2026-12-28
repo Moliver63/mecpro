@@ -61,12 +61,12 @@ const estilo = {
   }) as const,
 };
 
-function Selo({ estado }: { estado: string }) {
-  const ativo = estado === "active";
+function Selo({ rotulo, tom }: { rotulo: string; tom: "ok" | "aviso" | "neutro" }) {
+  const ok = tom === "ok";
   return (
     <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 20,
-      background: ativo ? "var(--green-l)" : "#fef3c7", color: ativo ? "var(--green-d)" : "#92400e" }}>
-      {ativo ? "Conectada" : "Precisa reautorizar"}
+      background: ok ? "var(--green-l)" : tom === "aviso" ? "#fef3c7" : "#f1f5f9", color: ok ? "var(--green-d)" : tom === "aviso" ? "#92400e" : "#475569" }}>
+      {rotulo}
     </span>
   );
 }
@@ -110,6 +110,12 @@ export default function IntegracoesDoProjeto({ projectId }: { projectId: number 
     if (retorno.conexao || retorno.erro) limparRetorno();
   }, [retorno]);
 
+  // URL antiga (?conexao=<id>) de tentativa que nao vale mais: limpa sem toast vermelho e mostra o estado real.
+  const [avisoObsoleta, setAvisoObsoleta] = useState(false);
+  useEffect(() => {
+    if (pendentes.data?.obsoleta) { setEscolhendo(null); setAvisoObsoleta(true); limparRetorno(); recarregar(); }
+  }, [pendentes.data]);
+
   useEffect(() => {
     if (pendentes.error) { toast.error(pendentes.error.message); setEscolhendo(null); }
   }, [pendentes.error]);
@@ -132,23 +138,30 @@ export default function IntegracoesDoProjeto({ projectId }: { projectId: number 
     <div style={estilo.secao}>
       <div style={estilo.titulo}>INTEGRAÇÕES DO PROJETO</div>
       <div className="card">
+        {avisoObsoleta && (
+          <div style={{ ...estilo.aviso, marginTop: 0, marginBottom: 12, background: "#f1f5f9", color: "#334155" }} role="status">
+            Aquela tentativa de autorização não está mais ativa (link antigo ou outra sessão). Abaixo está a conexão real deste projeto.
+            <button className="btn btn-sm btn-ghost" style={{ marginLeft: 8 }} onClick={() => setAvisoObsoleta(false)}>Entendi</button>
+          </div>
+        )}
         <div style={estilo.linha}>
           <div style={estilo.logo} aria-hidden>M</div>
           <div style={{ flex: 1, minWidth: 200 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 2 }}>
               <span style={estilo.nome}>Meta Ads</span>
-              {meta && <Selo estado={meta.estado} />}
+              {dados.estadoMeta && <Selo rotulo={dados.estadoMeta.rotulo} tom={dados.estadoMeta.tom} />}
             </div>
             {meta ? (
               <div style={estilo.sub}>
                 Conta de anúncios: <strong style={{ color: "var(--dark)" }}>{meta.ativoNome || meta.ativoId}</strong> ({meta.ativoId})
                 {dataCurta(meta.validaAte) ? <> · autorização válida até {dataCurta(meta.validaAte)}</> : null}
-                <br />Publicação, métricas e públicos deste projeto usam esta conta.
+                <br />{meta.estado === "active" ? "Publicação, métricas e públicos deste projeto usam esta conta." : dados.estadoMeta?.mensagem}
+                {meta.estado !== "active" && dados.estadoMeta?.passo && <><br /><strong style={{ color: "var(--dark)" }}>{dados.estadoMeta.passo}</strong></>}
               </div>
             ) : (
               <div style={estilo.sub}>
-                Autorize o app oficial do MecProAI na Meta e escolha a conta de anúncios deste projeto. Sem token e sem senha.
-                {dados.metaPorUsuario && <><br />Hoje este projeto usa a conta Meta configurada em Configurações. Ela continua valendo para os outros projetos.</>}
+                {dados.estadoMeta?.mensagem ?? "Autorize o app oficial do MecProAI na Meta e escolha a conta de anúncios deste projeto. Sem token e sem senha."}
+                {dados.estadoMeta?.passo && <><br /><strong style={{ color: "var(--dark)" }}>{dados.estadoMeta.passo}</strong></>}
               </div>
             )}
           </div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { rotuloDeCta } from "~shared/ctaLabels";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import { useLocation, useParams } from "wouter";
@@ -389,7 +390,7 @@ export default function TikTokCampaignCreator() {
             <select style={inp} value={ad.callToAction}
               onChange={e => setAd(i, "callToAction", e.target.value)}>
               {["SHOP_NOW","LEARN_MORE","SIGN_UP","CONTACT_US","DOWNLOAD_NOW","BOOK_NOW","GET_QUOTE"].map(c =>
-                <option key={c} value={c}>{c.replace(/_/g, " ")}</option>)}
+                <option key={c} value={c}>{rotuloDeCta(c)}</option>)}
             </select>
             <label style={{ fontSize: 11, fontWeight: 600, color: "#64748b" }}>URL da Landing Page *</label>
             <input style={inp} value={ad.landingPageUrl}

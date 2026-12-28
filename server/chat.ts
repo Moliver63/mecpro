@@ -1,3 +1,6 @@
+import { extrairBriefingDeTextoLivre } from "./chatFreeText";
+import { anotarTentativaDeProvedor } from "./aiProviderStatus";
+import { resolverNomeDaEmpresa, PERGUNTA_NOME_DA_EMPRESA } from "./chatProfileName";
 import crypto from "node:crypto";
 import os from "node:os";
 import { createReadStream, promises as fsp } from "node:fs";
@@ -29,7 +32,8 @@ import { CAMPOS_PARA_RASCUNHO } from "./chatReasoning";
  */
 
 import { Router } from "express";
-import { briefingContext, mergeChatBriefing, campaignResultText, generationErrorText, isLastCampaignLinkRequest, avisoDeCriativosDescartados } from "./chatBriefing";
+import { corrigirValoresNaResposta } from "../shared/moeda";
+import { briefingContext, mergeChatBriefing, campaignResultText, blocoDoBriefingPersistente, generationErrorText, isLastCampaignLinkRequest, avisoDeCriativosDescartados } from "./chatBriefing";
 import { chatSessionMiddleware } from "./chatSession";
 import { GoogleGenAI, FunctionCallingConfigMode, type Content, type FunctionDeclaration, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
 import Groq from "groq-sdk";
@@ -188,6 +192,28 @@ function clienteGemini(chave: string): GoogleGenAI {
   if (!c) { c = new GoogleGenAI({ apiKey: chave }); _clientesGemini.set(chave, c); }
   return c;
 }
+
+/**
+ * Fonte UNICA da disponibilidade dos provedores do chat. Usada pela cadeia
+ * (indisponivelPorque) e pelo estado exibido em Configuracoes, para os dois
+ * nunca divergirem. `texto` e interno (log); `codigo` e o que sai da API.
+ */
+export function indisponibilidadeDoProvedor(id: string): { texto: string | null; codigo: "ok" | "nao_configurado" | "em_pausa" | "sem_chave_disponivel" } {
+  const pausa = (naoConfig: string, configurado: boolean) => {
+    if (!configurado) return { texto: naoConfig, codigo: "nao_configurado" as const };
+    const m = quedaDeProvedor.motivo(id);
+    return m ? { texto: m, codigo: "em_pausa" as const } : { texto: null, codigo: "ok" as const };
+  };
+  switch (id) {
+    case "gemini": return proximaChaveGemini() ? { texto: null, codigo: "ok" } : { texto: "nenhuma chave disponivel (todas rejeitadas, negadas ou com cota esgotada)", codigo: ALL_GEMINI_KEYS.length ? "sem_chave_disponivel" : "nao_configurado" };
+    case "cloudflare": return pausa("CLOUDFLARE_ACCOUNT_ID ou CLOUDFLARE_API_TOKEN nao configurado", cloudflareWorkersAIConfigurado());
+    case "deepseek": return pausa("DEEPSEEK_API_KEY nao configurada", !!process.env.DEEPSEEK_API_KEY?.trim());
+    case "groq": return pausa("GROQ_API_KEY nao configurada", !!process.env.GROQ_API_KEY);
+    case "openrouter": return pausa("OPENROUTER_API_KEY nao configurada", !!process.env.OPENROUTER_API_KEY);
+    default: return { texto: "provedor desconhecido", codigo: "nao_configurado" };
+  }
+}
+export const PROVEDORES_DO_CHAT = ["gemini", "cloudflare", "deepseek", "groq", "openrouter"] as const;
 
 function poolChavesGemini(): string[] {
   return ALL_GEMINI_KEYS;
@@ -1032,10 +1058,11 @@ async function gerarRascunhoValidado(args: Record<string, unknown>, userId: numb
     // 2. Preenche perfil do cliente quando trouxe dados novos (best effort)
     try {
       const perfilAtual: any = await db.getClientProfile(projectId);
-      if (!perfilAtual && (args.niche || args.productService || args.targetAudience)) {
+      const nomeParaPerfil = resolverNomeDaEmpresa({ projectName, projetoNoBanco: projectName ? null : await db.getProjectById(projectId).catch(() => null) });
+      if (!perfilAtual && nomeParaPerfil && (args.niche || args.productService || args.targetAudience)) {
         await db.upsertClientProfile({
           projectId,
-          companyName: projectName || undefined,
+          companyName: nomeParaPerfil,
           niche: args.niche ? String(args.niche) : undefined,
           productService: args.productService ? String(args.productService) : undefined,
           targetAudience: args.targetAudience ? String(args.targetAudience) : undefined,
@@ -1046,7 +1073,17 @@ async function gerarRascunhoValidado(args: Record<string, unknown>, userId: numb
     }
 
     if (Object.keys(confirmedContact).length) {
-      await db.upsertClientProfile({ projectId, ...confirmedContact } as any);
+      // companyName e NOT NULL: so e exigido ao CRIAR o perfil. Sem nome em
+      // lugar nenhum, pergunta em vez de estourar erro de banco.
+      const perfilExistente: any = await db.getClientProfile(projectId);
+      const dados: any = { projectId, ...confirmedContact };
+      if (!perfilExistente) {
+        const projetoNoBanco = projectName ? null : await db.getProjectById(projectId).catch(() => null);
+        const nomeEmpresa = resolverNomeDaEmpresa({ projectName, projetoNoBanco });
+        if (!nomeEmpresa) return { ok: false, erro: PERGUNTA_NOME_DA_EMPRESA };
+        dados.companyName = nomeEmpresa;
+      }
+      await db.upsertClientProfile(dados);
     }
 
     // 3. Limite do plano
@@ -2081,8 +2118,14 @@ async function tentarComDeepSeek(mensagens: MensagemChat[], userId: number, atta
 /* ---------------- Provedor 4: resposta local (sem IA) ---------------- */
 
 function responderLocal(text = "", mensagens: MensagemChat[] = [], falhas: FalhaDaIA[] = []): RespostaChat {
+  // Sem IA: le o que for inequivoco do texto livre (orcamento, dias, regiao, plataforma, objetivo)
+  // e grava no briefing da conversa; so afirma "registrei" depois de gravar de fato.
+  const store = briefingContext.getStore();
+  const registro = extrairBriefingDeTextoLivre(text);
+  if (store && Object.keys(registro.patch).length) store.briefing = mergeChatBriefing(store.briefing || {}, registro.patch);
+  else if (!store) { registro.registrados.length = 0; registro.patch = {}; }
   return {
-    resposta: localConversationReply(text, briefingContext.getStore()?.briefing || {}, { mensagens, falhas }),
+    resposta: localConversationReply(text, store?.briefing || {}, { mensagens, falhas, registro }),
     campanha: null,
     modo: "local",
   };
@@ -2392,7 +2435,7 @@ chatRouter.get("/status", (_req, res) => {
 // remove esse tipo de anotacao antes de mostrar/salvar a resposta.
 function sanitizarRespostaChat(texto: string): string {
   if (!texto) return texto;
-  return texto
+  return corrigirValoresNaResposta(texto)
     .replace(/\.{2,}\s*[\[(]\s*aguard[^[\]()]*[\])]/gi, "")
     .replace(/[\[(]\s*aguard[^[\]()]*[\])]/gi, "")
     .replace(/[ \t]{2,}/g, " ")
@@ -2530,7 +2573,7 @@ chatRouter.post("/", authChat, chatSessionMiddleware, (req: any, _res, next) => 
     const owned = await queryChatWorkspace(userId, { projectId: state.lastCampaign.projectId, campaignId: state.lastCampaign.id }, db);
     if (!owned.erro) return finish({ resposta: campaignResultText(state.lastCampaign), campanha: state.lastCampaign, modo: "local" });
   }
-  if (state && Object.keys(state.briefing).length) mensagens.unshift({ role: "user", content: `BRIEFING PERSISTENTE (dados de turnos anteriores; correcao atual prevalece): ${JSON.stringify(state.briefing)}` });
+  if (state && Object.keys(state.briefing).length) mensagens.unshift({ role: "user", content: blocoDoBriefingPersistente(state.briefing, missingCampaignIntake(state.briefing)) });
 
   // Capturado ANTES da nota interna de anexo de foto ser adicionada
   // abaixo — essa nota é instrução pra IA, não texto que o usuário
@@ -2639,22 +2682,22 @@ chatRouter.post("/", authChat, chatSessionMiddleware, (req: any, _res, next) => 
   const chaveDeepSeek = process.env.DEEPSEEK_API_KEY?.trim() || "";
   const comQueda = (id: string, fn: () => Promise<RespostaChat>) => envolverComQueda(quedaDeProvedor, id, fn, userId);
   const provedores: Array<Provedor<RespostaChat>> = [
-    { id: "gemini", modelo: () => MODELO_GEMINI, indisponivelPorque: () => (proximaChaveGemini() ? null : "nenhuma chave disponivel (todas rejeitadas, negadas ou com cota esgotada)"),
+    { id: "gemini", modelo: () => MODELO_GEMINI, indisponivelPorque: () => indisponibilidadeDoProvedor("gemini").texto,
       tentar: () => tentarComGemini(mensagens, userId, attachments, req.chatSessionId, velocidade) },
-    { id: "cloudflare", modelo: () => MODELO_CLOUDFLARE, indisponivelPorque: () => (cloudflareWorkersAIConfigurado() ? quedaDeProvedor.motivo("cloudflare") : "CLOUDFLARE_ACCOUNT_ID ou CLOUDFLARE_API_TOKEN nao configurado"),
+    { id: "cloudflare", modelo: () => MODELO_CLOUDFLARE, indisponivelPorque: () => indisponibilidadeDoProvedor("cloudflare").texto,
       tentar: comQueda("cloudflare", () => tentarComCloudflare(mensagens, userId, attachments, req.chatSessionId, velocidade)) },
-    { id: "deepseek", modelo: () => (MODELO_DEEPSEEK_CHAT.trim() || "deepseek-chat"), indisponivelPorque: () => (!chaveDeepSeek ? "DEEPSEEK_API_KEY nao configurada" : quedaDeProvedor.motivo("deepseek")),
+    { id: "deepseek", modelo: () => (MODELO_DEEPSEEK_CHAT.trim() || "deepseek-chat"), indisponivelPorque: () => indisponibilidadeDoProvedor("deepseek").texto,
       tentar: comQueda("deepseek", () => tentarComDeepSeek(mensagens, userId, attachments, req.chatSessionId, velocidade)) },
-    { id: "groq", modelo: () => MODELO_GROQ, indisponivelPorque: () => (process.env.GROQ_API_KEY ? quedaDeProvedor.motivo("groq") : "GROQ_API_KEY nao configurada"),
+    { id: "groq", modelo: () => MODELO_GROQ, indisponivelPorque: () => indisponibilidadeDoProvedor("groq").texto,
       tentar: comQueda("groq", () => tentarComGroq(mensagens, userId, attachments, req.chatSessionId, velocidade)) },
-    { id: "openrouter", modelo: () => MODELO_OPENROUTER, indisponivelPorque: () => (process.env.OPENROUTER_API_KEY ? quedaDeProvedor.motivo("openrouter") : "OPENROUTER_API_KEY nao configurada"),
+    { id: "openrouter", modelo: () => MODELO_OPENROUTER, indisponivelPorque: () => indisponibilidadeDoProvedor("openrouter").texto,
       tentar: comQueda("openrouter", () => tentarComOpenRouter(mensagens, userId, attachments, req.chatSessionId, velocidade)) },
   ];
   const cadeia = await executarCadeia(provedores, {
     saude: saudeDosProvedores,
     aoIniciarProvedor: () => iniciarNovaTentativaDoLivro(),
     usuario: userId,
-    telemetria: { requestId: novoRequestId(), aoTentativa: (e) => registrarTentativa(log, e), aoConcluir: (r) => registrarResumo(log, r) },
+    telemetria: { requestId: novoRequestId(), aoTentativa: (e) => { anotarTentativaDeProvedor(e); registrarTentativa(log, e); }, aoConcluir: (r) => registrarResumo(log, r) },
     aoRegistrar: ({ id, evento, detalhe }) => log.warn("chat", `Provedor ${id} ${evento}`, { userId, detalhe: redactProviderSecrets(detalhe) }),
   });
   if (cadeia.ok === true) return finish(cadeia.resultado);

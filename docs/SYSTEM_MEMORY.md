@@ -1053,3 +1053,10 @@ CUSTOS REAIS (logs produção, sessão 20 — não remedido sessão 21):
   de US$0,0021/campanha acima provavelmente já estava um pouco inflado por
   não descontar o cache hit
 ```
+
+
+## Sessão 27/12/2026 — correcao-teste-27dez
+- Detalhes em `docs/CHANGELOG_2026-12-27.md`. Novos módulos: `server/chatProfileName.ts`, `server/aiProviderStatus.ts`, `server/generationStatus.ts`, `server/chatFreeText.ts`, `shared/generationErrors.ts`, `shared/competitorRegion.ts`, `shared/nicheBenchmarks.ts`, `shared/budgetEstimates.ts`, `shared/ctaLabels.ts`, `shared/recommendationApply.ts`, `shared/exampleFill.ts`.
+- Regra: login por senha tem uma mensagem só (`MENSAGEM_LOGIN_INVALIDO`); não revelar se o e-mail existe.
+- Regra: tentativa de conexão obsoleta não é erro; limpar a URL e mostrar o estado real do projeto (`connections.status`).
+- Pendente: ver "DECISÃO DO MICHEL" no changelog do dia. Sem deploy.

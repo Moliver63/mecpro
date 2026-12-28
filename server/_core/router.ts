@@ -35,9 +35,19 @@ import * as db from "../db";
 import { getDb, getPool } from "../db";
 import { and, eq, max, min, or } from "drizzle-orm";
 import { apiIntegrations as integrations, userAlertConfigs } from "../schema";
-import { SignJWT } from "jose";
+import { emitirTokenDeLogin } from "../sessionToken";
 import { validateCode, type ValidatedCode } from "./pixBoletoValidator";
 import { ENV } from "./env";
+import { SENHA_MIN } from "../passwordSetup";
+import { ErroDePerfil, nomeDaEmpresaValido, MENSAGEM_NOME_DA_EMPRESA, MENSAGEM_PERFIL_PARA_GERAR } from "../../shared/profileValidation";
+
+/** Erro de perfil vira mensagem amigavel (BAD_REQUEST), nunca erro de banco cru. */
+async function comPerfilAmigavel<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); } catch (e) {
+    if (e instanceof ErroDePerfil) throw new TRPCError({ code: "BAD_REQUEST", message: e.message });
+    throw e;
+  }
+}
 import { executarConsulta, consultarProcessoPorCNJ } from "../consultaService";
 import { adminIntelligenceRouter } from "./adminIntelligenceRouter";
 import { siteAnalyticsRouter } from "./siteAnalyticsRouter";
@@ -77,7 +87,7 @@ import { evaluateCampaignBriefingReadiness } from "../../shared/campaignBriefing
 import { tikTokReportGet, tikTokReportTentar, TIKTOK_METRICAS_DE_FUNIL_CANDIDATAS } from "../tiktokRelatorio";
 import { aplicarFunil } from "../funilDeTrafego";
 import { withMetaVideoThumbnail } from "../metaVideoCreative";
-import { assertInputOwnership, assertCampaignOwner, assertProjectOwner, assertCompetitorOwner } from "../ownership";
+import { assertInputOwnership, assertCampaignOwner, assertProjectOwner, assertCompetitorOwner, lojaDeDono } from "../ownership";
 import { assinaturaAsaasDoUsuario } from "../asaasOwnership";
 
 const t = initTRPC.context<Context>().create({ transformer: superjson });
@@ -881,7 +891,7 @@ export const protectedProcedure = t.procedure.use(async ({ ctx, next, getRawInpu
   if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
   // Dono de campaignId/projectId numericos conferido aqui, para toda rota da
   // tela de uma vez (auditoria 23/11). Ver server/ownership.ts.
-  await assertInputOwnership(db as any, ctx.user as any, await getRawInput());
+  await assertInputOwnership(lojaDeDono(ctx, db as any), ctx.user as any, await getRawInput());
   return next({ ctx: { ...ctx, user: ctx.user } });
 });
 export const adminProcedure = t.procedure.use(({ ctx, next }) => {
@@ -925,7 +935,7 @@ export const rhProcedure = t.procedure.use(({ ctx, next }) => {
 // ============ AUTH ROUTER ============
 const authRouter = router({
   register: publicProcedure
-    .input(z.object({ email: z.string().email(), password: z.string().min(8), name: z.string().min(2), ref: z.string().max(60).optional() }))
+    .input(z.object({ email: z.string().email(), password: z.string().min(SENHA_MIN), name: z.string().min(2), ref: z.string().max(60).optional() }))
     .mutation(async ({ input }) => {
       log.auth("register", "Attempt", { email: input.email });
       const user = await db.registerUser(input.email, input.password, input.name);
@@ -962,9 +972,7 @@ const authRouter = router({
       }
 
       log.auth("login", "Success", { userId: (user as any)!.id, role: (user as any).role });
-      const token = await new SignJWT({ userId: user.id })
-        .setProtectedHeader({ alg: "HS256" }).setExpirationTime("7d")
-        .sign(new TextEncoder().encode(ENV.JWT_SECRET));
+      const token = await emitirTokenDeLogin({ id: user.id }, ENV.JWT_SECRET);
       ctx.res.cookie("token", token, { httpOnly: true, secure: ENV.NODE_ENV === "production", sameSite: "lax", maxAge: 7 * 24 * 60 * 60 * 1000 });
       // Contas unificadas: login pendente (ex.: Facebook) vira vínculo depois que a pessoa prova a posse com a senha.
       try {
@@ -995,6 +1003,68 @@ const authRouter = router({
         await pool!.query(`UPDATE users SET name = $1, "updatedAt" = NOW() WHERE id = $2`, [input.name, uid]);
       }
       return { success: true };
+    }),
+
+  /** A conta ja tem senha? (conta criada pelo Google nao tem.) Nunca devolve o hash. */
+  hasPassword: protectedProcedure
+    .query(async ({ ctx }) => {
+      const uid = (ctx as any).user?.id;
+      if (!uid) throw new TRPCError({ code: "UNAUTHORIZED" });
+      const user = await db.getUserById(uid);
+      if (!user) throw new TRPCError({ code: "NOT_FOUND" });
+      const { contaTemSenha } = await import("../passwordSetup");
+      return { hasPassword: contaTemSenha(user as any) };
+    }),
+
+  /** Define a primeira senha de uma conta sem senha (entrou pelo Google). Conta com senha usa changePassword. */
+  setInitialPassword: protectedProcedure
+    .input(z.object({ next: z.string().min(1).max(200) }))
+    .mutation(async ({ ctx, input }) => {
+      const uid = (ctx as any).user?.id;
+      if (!uid) throw new TRPCError({ code: "UNAUTHORIZED" });
+      const user = await db.getUserById(uid);
+      if (!user) throw new TRPCError({ code: "NOT_FOUND" });
+      const { definirSenhaInicial, ErroDefinirSenha, ERRO_SESSAO_ANTIGA, dataHoraBR } = await import("../passwordSetup");
+      const bcrypt = await import("bcryptjs");
+      const pool = await getPool();
+      try {
+        return await definirSenhaInicial(user as any, input.next, (ctx as any).sessionIat, {
+          gerarHash: (senha) => bcrypt.hash(senha, 12),
+          // Condicao no UPDATE: se outra janela definiu a senha no meio, nao sobrescreve.
+          gravar: async (hash) => {
+            const r = await pool!.query(`UPDATE users SET "passwordHash" = $1, "updatedAt" = NOW() WHERE id = $2 AND ("passwordHash" IS NULL OR "passwordHash" = '')`, [hash, uid]);
+            return !!r.rowCount;
+          },
+          // Tokens OAuth/MCP caem junto com as sessoes; chaves de API NAO sao tocadas (so contadas para o e-mail).
+          revogarTokensOAuth: async () => {
+            const r = await pool!.query(`UPDATE oauth_tokens SET revoked = true WHERE "userId" = $1 AND revoked = false`, [uid]);
+            return r.rowCount ?? 0;
+          },
+          contarChavesAtivas: async () => {
+            const r = await pool!.query(`SELECT COUNT(*)::int AS n FROM api_keys WHERE "userId" = $1 AND active = true`, [uid]);
+            return Number(r.rows[0]?.n ?? 0);
+          },
+          enviarEmail: async (para, quando, info) => {
+            const { sendPasswordSetNotice } = await import("../email");
+            return sendPasswordSetNotice(para.email, para.nome, dataHoraBR(quando), info);
+          },
+          // Derruba as outras sessoes: corte = agora (segundos) e a sessao atual ganha cookie novo (iat >= corte).
+          encerrarOutrasSessoes: async () => {
+            const { cortesDeSessao } = await import("../sessionCutoffPg");
+            const corteS = Math.floor(Date.now() / 1000);
+            await cortesDeSessao.encerrarOutrasSessoes(uid, corteS);
+            const token = await emitirTokenDeLogin(user as any, ENV.JWT_SECRET, { agoraS: corteS });
+            ctx.res.cookie("token", token, { httpOnly: true, secure: ENV.NODE_ENV === "production", sameSite: "lax", maxAge: 7 * 24 * 60 * 60 * 1000 });
+            return true;
+          },
+          registrar: (nivel, msg) => (log as any)[nivel === "warn" ? "warn" : "info"]("auth", msg, { userId: uid }),
+        });
+      } catch (e: any) {
+        if (e instanceof ErroDefinirSenha) {
+          throw new TRPCError({ code: e.message === ERRO_SESSAO_ANTIGA ? "FORBIDDEN" : "BAD_REQUEST", message: e.message });
+        }
+        throw e;
+      }
     }),
 
   changePassword: protectedProcedure
@@ -1066,7 +1136,7 @@ const clientProfileRouter = router({
   get: protectedProcedure.input(z.object({ projectId: z.number() })).query(({ input }) => db.getClientProfileByProjectId(input.projectId)),
   upsert: protectedProcedure
     .input(z.object({
-      projectId: z.number(), companyName: z.string(), niche: z.string(), productService: z.string(),
+      projectId: z.number(), companyName: z.string().trim().min(2, MENSAGEM_NOME_DA_EMPRESA), niche: z.string(), productService: z.string(),
       targetAudience: z.string().optional(), mainPain: z.string().optional(), desiredTransformation: z.string().optional(),
       uniqueValueProposition: z.string().optional(), mainObjections: z.string().optional(),
       campaignObjective: z.enum(["leads", "sales", "branding", "traffic", "engagement"]).optional(),
@@ -1097,7 +1167,7 @@ const clientProfileRouter = router({
         if (/^[a-z0-9][a-z0-9._-]*\.[a-z]{2,}(\/.*)?$/.test(lower)) return `https://${lower}`;
         return raw;
       })();
-      const saved = await db.upsertClientProfile({ ...input, websiteUrl } as any);
+      const saved = await comPerfilAmigavel(() => db.upsertClientProfile({ ...input, websiteUrl } as any));
 
       // Gera personas automaticamente em background (não bloqueia resposta)
       if (input.targetAudience && input.targetAudience.length > 10 && !input.personas) {
@@ -1362,12 +1432,12 @@ Responda SOMENTE em JSON:
       if (!p.desiredTransformation  && result.desiredTransformation)   updates.desiredTransformation  = result.desiredTransformation;
       if (!p.targetAudience         && result.targetAudience)          updates.targetAudience         = result.targetAudience;
 
-      const updated = await db.upsertClientProfile({
+      const updated = await comPerfilAmigavel(() => db.upsertClientProfile({
         ...p, ...updates,
         companyName: p.companyName || "",
         niche:       p.niche       || "",
         productService: p.productService || "",
-      });
+      }));
 
       log.info("clientProfile", "autoFill done", {
         projectId: input.projectId,
@@ -1414,14 +1484,28 @@ const competitorsRouter = router({
         averageTicket:   (profile as any).averageTicket,
       });
 
+      // P1-1: negocio local/regional so recebe concorrentes da regiao do perfil; o que veio de fora e descartado
+      // (e dito ao usuario). Quem nao informa cidade/UF fica marcado como "Regiao nao confirmada".
+      const { filtrarConcorrentesPorRegiao, perfilSemRegiao, perfilSemEscopo, AVISO_SEM_CIDADE, AVISO_SEM_ESCOPO } = await import("../../shared/competitorRegion");
+      const filtro = filtrarConcorrentesPorRegiao(suggestions as any[], profile as any);
+      const marcadas = filtro.mantidas;
+      const avisos = [
+        ...(perfilSemEscopo(profile as any) ? [AVISO_SEM_ESCOPO] : []),
+        ...(perfilSemRegiao(profile as any) ? [AVISO_SEM_CIDADE] : []),
+        ...(filtro.aviso ? [filtro.aviso] : []),
+      ];
+
       log.info("competitors", "discoverCompetitors", {
         projectId: input.projectId,
         userId:    ctx.user.id,
         niche:     profile.niche,
         found:     suggestions.length,
+        descartadasForaDaRegiao: filtro.removidas.length,
+        mantidas:  marcadas.length,
+        semCidade: perfilSemRegiao(profile as any),
       });
 
-      return { suggestions };
+      return { suggestions: marcadas, avisos };
     }),
 
 
@@ -3500,10 +3584,17 @@ const campaignsRouter = router({
       numCreatives:    z.number().int().min(2).max(10).optional(),
     }))
     .mutation(async ({ input, ctx }) => {
+      // Dono do projeto conferido AQUI tambem (alem do protectedProcedure): antes de plano, perfil ou IA.
+      // Projeto de outro cliente e projeto inexistente dao o mesmo NOT_FOUND.
+      await assertProjectOwner(lojaDeDono(ctx, db as any), ctx.user as any, input.projectId);
       const check = await db.checkPlanLimit(ctx.user.id, "campaigns", { projectId: input.projectId });
       if (!check.allowed) throw new TRPCError({ code: "FORBIDDEN", message: check.reason });
 
       const clientProfile = await db.getClientProfile(input.projectId);
+      // Revalida antes de gerar: sem nome da empresa no Perfil nao ha geracao (e nunca erro de banco cru).
+      if (!nomeDaEmpresaValido((clientProfile as any)?.companyName)) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: MENSAGEM_PERFIL_PARA_GERAR });
+      }
       const readiness = evaluateCampaignBriefingReadiness(input, clientProfile);
       if (readiness.status === "blocked") {
         throw new TRPCError({
@@ -3536,7 +3627,11 @@ const campaignsRouter = router({
       ].filter(Boolean).join(". ");
 
       // Timeout de 55s para evitar "Failed to fetch" no cliente
+      type EtapaDaGeracao = import("../../shared/generationStages").EtapaDaGeracao;
+      const { iniciarGeracao, acompanharGeracao, registrarEtapa } = await import("../generationStatus");
+      const iniciadoEm = iniciarGeracao(ctx.user.id, input.projectId);
       const campaignPromise = generateCampaign({
+        onEtapa:      (etapa: EtapaDaGeracao) => registrarEtapa(ctx.user.id, input.projectId, iniciadoEm, etapa),
         projectId:    input.projectId,
         userId:       ctx.user.id,
         name:         input.name,
@@ -3586,7 +3681,26 @@ const campaignsRouter = router({
         })), 55000)  // 55s: cobre Gemini timeout (25s) + Groq fallback (10s) + imagens (20s)
       );
 
-      return Promise.race([campaignPromise, timeoutPromise]);
+      // Estado real da geracao: o cliente consulta apos timeout (generationStatus).
+      // A geracao continua no servidor mesmo quando a requisicao estoura o tempo.
+      const { classificarErroDeGeracao, detalheSeguroDoErro, MENSAGEM_DE_ERRO_DE_GERACAO } = await import("../../shared/generationErrors");
+      const acompanhada = acompanharGeracao(ctx.user.id, input.projectId, iniciadoEm, campaignPromise, log as any);
+      acompanhada.catch(() => {}); // evita unhandled rejection se a corrida ja foi decidida pelo timeout
+
+      try {
+        return await Promise.race([acompanhada, timeoutPromise]);
+      } catch (e: any) {
+        if (e instanceof TRPCError) throw e; // timeout/limites ja tem mensagem propria
+        let codigo = classificarErroDeGeracao(e);
+        // Erro cru de rede/gateway do provedor nao e "demora do navegador": o cliente nao vai verificar, entao nao prometa isso.
+        if (codigo === "TIMEOUT") codigo = "DESCONHECIDO";
+        // Mensagem fixa em portugues; o texto cru do modelo fica so no log.
+        log.warn("ai", "Geração de campanha falhou", { projectId: input.projectId, codigo, erro: String(e?.message || "").slice(0, 300) });
+        // Erro de not-null do perfil escapou de algum caminho: diz o campo, nunca o erro do banco.
+        const doPerfil = e instanceof ErroDePerfil ? e.message : (await import("../../shared/profileValidation")).traduzirErroDeBancoDoPerfil(e);
+        if (doPerfil) throw new TRPCError({ code: "PRECONDITION_FAILED", message: doPerfil });
+        throw new TRPCError({ code: codigo === "IA_INDISPONIVEL" ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: detalheSeguroDoErro(e) ?? MENSAGEM_DE_ERRO_DE_GERACAO[codigo] });
+      }
     }),
 
   // ── Sincroniza métricas reais do Meta para campanhas publicadas ─────────────
@@ -15469,7 +15583,28 @@ const invitesRouter = router({
     }),
 });
 
+const servicosRouter = router({
+  /**
+   * Estado real dos servicos exibido em Configuracoes. Nunca devolve chave,
+   * prefixo, nome de variavel ou mensagem de erro. Detalhe por provedor so
+   * para admin (DECISAO DO MICHEL: o que o cliente final ve alem do estado).
+   */
+  saude: protectedProcedure.query(async ({ ctx }) => {
+    const { indisponibilidadeDoProvedor, PROVEDORES_DO_CHAT } = await import("../chat");
+    const { classificarSaudeDaIA, ultimaTentativaDe, estadoDeConfiguracao } = await import("../aiProviderStatus");
+    const instantaneo = PROVEDORES_DO_CHAT.map(id => ({ id: id as string, motivo: indisponibilidadeDoProvedor(id).codigo, ultima: ultimaTentativaDe(id) }));
+    const saude = classificarSaudeDaIA(instantaneo);
+    const ehAdmin = ["admin", "superadmin"].includes((ctx.user as any)?.role);
+    return {
+      ia: { estado: saude.estado, mensagem: saude.mensagem, provedores: ehAdmin ? saude.provedores : undefined },
+      stripe: estadoDeConfiguracao(process.env.STRIPE_SECRET_KEY),
+      resend: estadoDeConfiguracao(process.env.RESEND_API_KEY),
+    };
+  }),
+});
+
 export const appRouter = router({
+  servicos: servicosRouter,
   auth: authRouter,
   invites: invitesRouter,
   projects: projectsRouter,

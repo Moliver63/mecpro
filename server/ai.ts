@@ -33,7 +33,8 @@ import { chamarCloudflareWorkersAI, cloudflareWorkersAIConfigurado } from "./ai-
 import { ctasSemPromessaNaoConfirmada, REGRA_OFERTA_PARA_PROMPT } from "./campaignOfferGuard";
 import { buildCampaignFacts, formatCampaignFactsForPrompt, validateCampaignFactIntegrity, resolveIsRealEstate, type CampaignFacts } from "./campaignFactGuard";
 import { alinharObjetivosAninhados, formatoDeMidiaParaAuditoria } from "./campaignRuleRetrieval";
-import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, creativeTextIssues, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
+import { preencherCard } from "../shared/textoExibido";
+import { acceptCreativeRewrite, CREATIVE_REWRITE_RESPONSE_SCHEMA, parseCreativeRewrite, creativeRewriteFeedback, repairCreativeFields, duplicateCreativeFields, criarOrcamentoDeIA, mensagemLimiteDeRoteiro, type OrcamentoDeIA, creativeTextIssues, repararRoteiros, gravarMidiaDosCards, roteiroFaltando, erroDeEnriquecimentoDeveSubir, truncarCamposNoLimite, escolherMelhorReescrita, avaliarReescrita, reescritaSuficiente, camposComErroObjetivo, extrairJsonDeResposta, motivoParaRecusarConserto, manterMelhorVersao, textoDeFatosConfirmados, CREATIVE_TEXT_LIMITS, type CandidatoReescrita, type CreativeTextField } from "./creativeRewriteGuard";
 import { completeGeminiText } from "./geminiResponse";
 import { buildOperationalLessonsContext } from "./systemMemory";
 import { evaluateCampaignQualityGates } from "../shared/campaignQualityGate";
@@ -738,48 +739,7 @@ export function validateMetaCompliance(text: string): {
 }
 
 // ── Benchmarks reais por nicho — fontes: Meta Business Insights, WordStream, Google Ads BR 2025 ──
-interface NicheBenchmarkEntry {
-  cpc:   [number, number];
-  cpl:   [number, number];
-  cpa:   [number, number];
-  cpm:   [number, number];
-  ctr:   [number, number];
-  roas:  [number, number];
-  label: string;
-}
-const MARKET_NICHE_BENCHMARKS: Record<string, NicheBenchmarkEntry> = {
-  // Imóveis / Real Estate
-  "imoveis":        { cpc:[3.50,8.00],  cpl:[45,150],   cpa:[800,3000],  cpm:[18,40],  ctr:[0.8,2.2],  roas:[3,8],   label:"Imóveis" },
-  "imobiliaria":    { cpc:[3.50,8.00],  cpl:[45,150],   cpa:[800,3000],  cpm:[18,40],  ctr:[0.8,2.2],  roas:[3,8],   label:"Imóveis" },
-  "alto padrao":    { cpc:[5.00,12.00], cpl:[80,250],   cpa:[1500,5000], cpm:[25,60],  ctr:[0.6,1.8],  roas:[4,10],  label:"Imóveis Alto Padrão" },
-  // Educação / Cursos
-  "educacao":       { cpc:[1.20,3.50],  cpl:[12,45],    cpa:[80,300],    cpm:[8,20],   ctr:[1.5,4.0],  roas:[5,15],  label:"Educação" },
-  "curso":          { cpc:[1.20,3.50],  cpl:[12,45],    cpa:[80,300],    cpm:[8,20],   ctr:[1.5,4.0],  roas:[5,15],  label:"Cursos Online" },
-  "infoproduto":    { cpc:[0.80,2.50],  cpl:[8,30],     cpa:[40,180],    cpm:[6,15],   ctr:[2.0,5.0],  roas:[6,20],  label:"Infoproduto" },
-  // Saúde / Beleza
-  "saude":          { cpc:[1.50,4.00],  cpl:[15,50],    cpa:[100,400],   cpm:[10,25],  ctr:[1.2,3.5],  roas:[4,12],  label:"Saúde" },
-  "estetica":       { cpc:[1.00,3.00],  cpl:[10,35],    cpa:[60,200],    cpm:[8,18],   ctr:[1.8,4.5],  roas:[5,14],  label:"Estética" },
-  "clinica":        { cpc:[2.00,5.00],  cpl:[20,70],    cpa:[150,500],   cpm:[12,30],  ctr:[1.0,2.8],  roas:[3,9],   label:"Clínica" },
-  // E-commerce / Varejo
-  "ecommerce":      { cpc:[0.60,2.00],  cpl:[5,20],     cpa:[25,120],    cpm:[5,14],   ctr:[2.5,6.0],  roas:[4,15],  label:"E-commerce" },
-  "moda":           { cpc:[0.50,1.80],  cpl:[4,15],     cpa:[20,80],     cpm:[4,12],   ctr:[2.0,5.5],  roas:[3,10],  label:"Moda" },
-  "varejo":         { cpc:[0.50,1.80],  cpl:[4,15],     cpa:[20,80],     cpm:[4,12],   ctr:[2.0,5.5],  roas:[3,10],  label:"Varejo" },
-  // Serviços B2B
-  "b2b":            { cpc:[4.00,10.00], cpl:[60,200],   cpa:[500,2000],  cpm:[20,50],  ctr:[0.5,1.5],  roas:[3,8],   label:"B2B" },
-  "tecnologia":     { cpc:[3.00,8.00],  cpl:[40,150],   cpa:[300,1200],  cpm:[15,40],  ctr:[0.8,2.0],  roas:[4,10],  label:"Tecnologia" },
-  "saas":           { cpc:[3.50,9.00],  cpl:[50,180],   cpa:[400,1500],  cpm:[18,45],  ctr:[0.6,1.8],  roas:[3,8],   label:"SaaS" },
-  // Financeiro / Seguros
-  "financeiro":     { cpc:[5.00,15.00], cpl:[80,300],   cpa:[600,2500],  cpm:[25,65],  ctr:[0.5,1.5],  roas:[3,7],   label:"Financeiro" },
-  "seguro":         { cpc:[4.00,12.00], cpl:[60,220],   cpa:[400,1800],  cpm:[20,55],  ctr:[0.6,1.8],  roas:[3,8],   label:"Seguros" },
-  // Alimentação
-  "restaurante":    { cpc:[0.80,2.50],  cpl:[8,25],     cpa:[15,60],     cpm:[6,16],   ctr:[2.0,5.0],  roas:[3,8],   label:"Restaurante" },
-  "alimentacao":    { cpc:[0.70,2.20],  cpl:[6,22],     cpa:[12,50],     cpm:[5,14],   ctr:[2.2,5.5],  roas:[3,9],   label:"Alimentação" },
-  // Fitness / Academia
-  "academia":       { cpc:[1.00,3.00],  cpl:[10,35],    cpa:[50,180],    cpm:[7,18],   ctr:[1.5,4.0],  roas:[4,11],  label:"Academia/Fitness" },
-  "fitness":        { cpc:[1.00,3.00],  cpl:[10,35],    cpa:[50,180],    cpm:[7,18],   ctr:[1.5,4.0],  roas:[4,11],  label:"Fitness" },
-  // Default genérico
-  "default":        { cpc:[1.50,4.00],  cpl:[15,50],    cpa:[100,400],   cpm:[10,25],  ctr:[1.2,3.5],  roas:[4,10],  label:"Geral" },
-};
+import { MARKET_NICHE_BENCHMARKS, type NicheBenchmarkEntry } from "../shared/nicheBenchmarks";
 
 // ── Meta Insights API — busca métricas reais da conta do usuário ──
 // Aceita token e accountId do projeto/usuário (multi-tenant)
@@ -2023,6 +1983,8 @@ async function ultimoRecursoDaGeracao(prompt: string, opts: { systemInstruction?
       return orText;
     }
   }
+  // Painel de Configuracoes: a geracao esgotou todos os provedores (antes so o chat alimentava o estado).
+  import("./aiProviderStatus.js").then(m => m.anotarFalhaTotalDaGeracao()).catch(() => {});
   if (opts.semMock) {
     log.warn("ai", "PROVIDERS_UNAVAILABLE: todos os provedores falharam; sem mock para esta geração", { motivo });
     throw new ProvidersUnavailableError();
@@ -2056,7 +2018,12 @@ export async function gemini(
 ): Promise<string> {
   // Primeira tentativa usa semáforo para limitar concorrência
   if (retryCount === 0) {
-    return withGeminiSemaphore(() => _geminiImpl(prompt, opts, 0));
+    const status = await import("./aiProviderStatus.js");
+    const antes = status.contagemDeFalhasTotaisDaGeracao();
+    const texto = await withGeminiSemaphore(() => _geminiImpl(prompt, opts, 0));
+    // Respondeu sem esgotar a cadeia: a geracao esta de pe, limpa a falha que ela mesma tinha marcado.
+    if (status.contagemDeFalhasTotaisDaGeracao() === antes) status.limparFalhaTotalDaGeracao();
+    return texto;
   }
   return _geminiImpl(prompt, opts, retryCount);
 }
@@ -4229,11 +4196,14 @@ interface DiscoverCompetitorsResult {
   instagramUrl?: string;
   description?: string;
   confidence: "high" | "medium" | "low";
+  /** Cidade/UF onde o concorrente atua, quando a IA sabe (usado para marcar quem esta fora da regiao do cliente). */
+  city?: string;
+  state?: string;
 }
 export async function discoverCompetitors(profile: DiscoverCompetitorsProfile): Promise<DiscoverCompetitorsResult[]> {
   const { companyName, niche, productService, websiteUrl, targetAudience } = profile;
   // Campos de localização — usados para buscar concorrentes na região correta
-  const scope   = profile.businessScope || "local";
+  const scope   = profile.businessScope || "";
   const city    = profile.city  || "";
   const state   = profile.state || "";
   const country = profile.country || "Brasil";
@@ -4279,7 +4249,8 @@ ${websiteUrl ? `Website: ${websiteUrl}` : ""}
 
 INSTRUÇÕES:
 - Foque em empresas que anunciam no Meta Ads (Facebook/Instagram) no mesmo nicho
-- Priorize empresas da mesma região/cidade quando possível
+- ${scope === "national" || scope === "global" || !["local", "regional"].includes(scope) ? "Venda online/atendimento nacional: traga concorrentes de QUALQUER região do país, priorizando os do MESMO segmento e produto que a empresa vende" : `SOMENTE empresas que atuam em ${regionHint}${scope === "regional" ? "" : " (mesma cidade ou região metropolitana)"}. NUNCA traga empresas de outro estado. Se não souber de nenhuma ali, devolva uma lista vazia []`}
+- Informe city e state (sigla UF) de cada empresa só se souber, nunca invente
 - Inclua tanto grandes players quanto concorrentes locais relevantes
 - NÃO inclua a própria empresa "${companyName}"
 - Para cada concorrente, forneça nome, site e URL do Facebook/Instagram se souber
@@ -4292,6 +4263,8 @@ Responda APENAS com JSON válido neste formato exato:
     "facebookPageUrl": "https://facebook.com/pagina",
     "instagramUrl": "https://instagram.com/handle",
     "description": "O que fazem e por que competem com ${companyName}",
+    "city": "Cidade onde atua (ou null se nao souber)",
+    "state": "UF (ou null se nao souber)",
     "confidence": "high"
   }
 ]
@@ -4384,6 +4357,8 @@ Retorne APENAS JSON: {"websiteUrl":"https://..."} ou {"websiteUrl":null}`
         facebookPageUrl: r.facebookPageUrl || undefined,
         instagramUrl:    r.instagramUrl    || undefined,
         description:     r.description     || undefined,
+        city:            typeof r.city  === "string" && r.city.trim()  ? r.city.trim().slice(0, 120)  : undefined,
+        state:           typeof r.state === "string" && r.state.trim() ? r.state.trim().slice(0, 60) : undefined,
         confidence:      (["high","medium","low"].includes(r.confidence) ? r.confidence : "medium") as "high"|"medium"|"low",
       }));
 
@@ -6785,6 +6760,8 @@ export function applyAngleLabelsToFallbackCards(baseCards: any[], total: number)
 export async function generateCampaign(input: {
   projectId: number; userId?: number; name: string; objective: string;
   platform: string; budget: number; duration: number; extraContext?: string;
+  /** P2-1: avisa a etapa real da geracao (nunca recebe texto do usuario). */
+  onEtapa?: (etapa: "briefing" | "concorrentes" | "textos" | "criativos" | "salvando") => void;
   segment?: string;
   ageMin?: number; ageMax?: number; regions?: string[]; countries?: string[];
   locationMode?: "brasil" | "paises" | "raio"; geoCity?: string; geoRadius?: number;
@@ -6815,7 +6792,9 @@ export async function generateCampaign(input: {
     realImages: input.realImages?.length || 0,
   });
 
+  input.onEtapa?.("briefing");
   const clientProfile = await db.getClientProfile(input.projectId);
+  input.onEtapa?.("concorrentes");
   const competitors   = await db.getCompetitorsByProjectId(input.projectId);
   const marketAnalysis = await db.getMarketAnalysis(input.projectId);
 
@@ -8083,6 +8062,7 @@ ${creativeSlotInstructions}
   if (!strategy) {
   try {
     // ── Engine de copy selecionado pelo painel Admin ──────────────────────
+    input.onEtapa?.("textos");
     const copyEngine = getCopyEngine();
     let raw: string;
     // Resposta cresce com o número de criativos (cada um tem headline/copy/
@@ -8469,6 +8449,7 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
       });
     }
     if (Array.isArray(parsedCreatives) && parsedCreatives.length > 0) {
+      input.onEtapa?.("criativos");
       const contextoDeEnriquecimento: Parameters<typeof enrichCreativesWithScoresAndImages>[1] = {
         campaignFacts,
         objective:      input.objective,
@@ -8480,6 +8461,7 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
         realImages:     input.realImages,          // fotos reais do cliente (modo upload)
         photoInsights:  input.photoInsights,
         skipAIGeneration: useEcoEngine,
+        mediaFormat:    input.mediaFormat,
       };
       const enrichedCreatives = await enrichCreativesWithScoresAndImages(parsedCreatives, contextoDeEnriquecimento);
       criativosDescartadosNaGeracao = contextoDeEnriquecimento.criativosDescartados || [];
@@ -8671,6 +8653,7 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
     aiResponse = JSON.stringify({ factValidation });
   }
 
+  input.onEtapa?.("salvando");
   const campaign = await db.createCampaign({
     projectId: input.projectId,
     name: input.name,
@@ -9698,6 +9681,8 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
   niche?: string;
   city?: string;
   skipAIGeneration?: boolean;
+  /** Formato pedido pelo usuario (video, image, carousel, mixed). So decide a midia do card quando o proprio card nao diz. */
+  mediaFormat?: string;
   realImages?: string[];  // fotos reais do cliente — quando presentes, substituem FLUX
   photoInsights?: Array<{
     role?: string;
@@ -9708,6 +9693,14 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
     isFeatured?: boolean;
   }>;
 }) {
+  // Todo card sai com `mediaType` (video | image | carousel) gravado: a regra do roteiro de video
+  // (P0-4) nao pode depender de a IA ter escrito o formato por extenso.
+  // Fotos reais enviadas pelo cliente decidem a midia: card de foto nunca exige roteiro, mesmo rotulado "Reels" pela IA.
+  creatives = gravarMidiaDosCards(creatives, context?.mediaFormat, context?.realImages?.length ? "image" : null);
+  // P1-3: variaveis de template ([cidade], [produto]...) preenchidas com os dados do perfil ANTES de pontuar e
+  // validar. O que os dados nao cobrem (ex.: [preço] sem preco no perfil) segue marcado e o gate de placeholder
+  // continua valendo; a tela nunca mostra colchetes (shared/textoExibido.ts).
+  creatives = creatives.map((c) => preencherCard(c, { cidade: context?.city, produto: context?.productName || context?.productService }).card);
   // ── Validação de compliance e segmento nas copies geradas ──────────────────
   const segment = resolveSegmentFromCampaignContext(
     context?.segment,
@@ -9771,7 +9764,7 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
     return /\[[^\]]*?\]|\{[^}]*?\}|EMPRESA_AQUI|PRODUTO_AQUI|\bXXX+\b/i.test(t);
   }
 
-  async function improveCreativeIfWeak(creative: any, index: number, fields?: CreativeTextField[], feedback = "", siblings: any[] = []): Promise<any> {
+  async function improveCreativeIfWeak(creative: any, index: number, fields?: CreativeTextField[], feedback = "", siblings: any[] = [], orcamento?: OrcamentoDeIA): Promise<any> {
     let current = creative;
     const facts = context.campaignFacts || buildCampaignFacts({ input: {}, clientProfile: {}, segment });
     let attempts = 0;
@@ -9816,6 +9809,7 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
         `Para remover uma alegacao, reescreva sem ela.\n` +
         outrosCards +
         `Retorne APENAS um objeto JSON com exatamente estas chaves: ${campos.join(", ")}. Cada valor e o texto corrigido, dentro do limite.\n/no_think`;
+      if (orcamento && !orcamento.tomar()) return; // limite de chamadas de IA do reparo de roteiro
       const cf = await callCloudflareFieldFix(promptConserto);
       // So conta chamada que aconteceu: recusa por limite nao gasta a vez do card.
       if (!["limite_diario", "limite_em_voo"].includes(cf.motivo)) consertosUsados++;
@@ -9833,7 +9827,7 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
             if (recusa) { travados.push(`${c}:${recusa}`); continue; }
             soPedidos[c] = bruto[c];
           }
-          const r = repairCreativeFields(current, soPedidos, facts, campos);
+          const r = repairCreativeFields(current, soPedidos, facts, campos, campos.includes("script" as any) && roteiroFaltando(current) ? ["script" as any] : []);
           aceitos = r.accepted; rejeitados = r.rejected;
           if (r.accepted.length) {
             current = r.candidate;
@@ -9886,6 +9880,8 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
       // de erro — sem isso, não dava pra saber SE era JSON malformado,
       // resposta vazia, ou outra coisa, da próxima vez que acontecer.
       try {
+        // Card de video sem roteiro: o script deixa de ser "so se o atual tiver" e passa a ser obrigatorio.
+        const exigeRoteiro = roteiroFaltando(current);
         const rewritePrompt =
           `Melhore este criativo de anúncio Meta Ads seguindo EXATAMENTE as recomendações.\n` +
           `RECOMENDAÇÕES: ${recs}\n\n` +
@@ -9902,21 +9898,26 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
           `- hook: de 1 a 200 caracteres; cta: de 1 a 80 caracteres\n` +
           `- pain: máx 160 caracteres — mire em até 140 pra ter folga (conte antes de responder). A dor/desejo específico que este criativo endereça. Mesma regra dos outros campos: nunca invente urgência, escassez ou exclusividade não confirmada aqui também.\n` +
           `- solution: máx 220 caracteres — mire em até 190 pra ter folga (conte antes de responder). A solução que o produto/serviço oferece pra essa dor. Mesma regra: nunca invente urgência, escassez ou exclusividade não confirmada.\n` +
-          `- script: SÓ se o criativo atual já tiver esse campo (roteiro de vídeo) — máx 900 caracteres, mire em até 780 pra ter folga. Mesma regra: nunca invente urgência, escassez ou exclusividade não confirmada aqui também.\n` +
+          (exigeRoteiro
+            ? `- script: OBRIGATÓRIO. Este é um anúncio de vídeo e o roteiro está vazio. Escreva as cenas, a narração e o CTA — máx 900 caracteres, mire em até 780 pra ter folga.`
+            : `- script: SÓ se o criativo atual já tiver esse campo (roteiro de vídeo) — máx 900 caracteres, mire em até 780 pra ter folga.`) +
+          ` Mesma regra: nunca invente urgência, escassez ou exclusividade não confirmada aqui também.\n` +
           `- Mantenha o mesmo produto/oferta, apenas melhore a execução\n` +
           `- NUNCA invente números de vagas, unidades, contagens ou prazos específicos (ex: "apenas 50 vagas", "somente até sexta-feira", "últimas 48 horas") que não foram fornecidos pelo cliente. Se a recomendação pedir mais urgência, use gatilhos legítimos SEM dados numéricos inventados (benefício concreto, especificidade real da oferta, clareza do próximo passo) — jamais fabrique escassez ou prazo.\n` +
-          `Retorne APENAS um objeto JSON com headline, description, copy, hook, cta, pain e solution (mais script SE o criativo atual tiver esse campo): todos strings nao vazias. Nenhum outro campo, sem markdown.`;
+          (exigeRoteiro
+            ? `Retorne APENAS um objeto JSON com headline, description, copy, hook, cta, pain, solution e script: todos strings nao vazias. Nenhum outro campo, sem markdown.`
+            : `Retorne APENAS um objeto JSON com headline, description, copy, hook, cta, pain e solution (mais script SE o criativo atual tiver esse campo): todos strings nao vazias. Nenhum outro campo, sem markdown.`);
         // Dois provedores, mesma base, mesma validacao; vence o melhor por
         // criterio deterministico. Ver docs/specs/2026-11-14-reescrita-multi-provedor.md.
         const base = current;
         const montar = (provedor: string, raw: string): CandidatoReescrita => {
-          const r = repairCreativeFields(base, parseCreativeRewrite(String(raw)), facts, pendingFields);
+          const r = repairCreativeFields(base, parseCreativeRewrite(String(raw)), facts, pendingFields, exigeRoteiro ? ["script" as any] : []);
           return { provedor, ...r };
         };
         const groqAbort = new AbortController();
         const groqTeto = setTimeout(() => groqAbort.abort(), 12000);
         const multi = multiProviderRewriteEnabled();
-        const groqPromise = multi
+        const groqPromise = multi && (!orcamento || orcamento.tomar())
           ? callGroqRewriteCandidate(rewritePrompt, groqAbort.signal).catch(() => ({ texto: null, motivo: "erro" }))
           : Promise.resolve({ texto: null as string | null, motivo: "desligado" });
         const candidatos: CandidatoReescrita[] = [];
@@ -9925,6 +9926,7 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
         let escolhido: ReturnType<typeof escolherMelhorReescrita> = null;
         try {
           try {
+            if (orcamento && !orcamento.tomar()) throw new Error("LIMITE_DE_CHAMADAS_DE_IA");
             const raw = await gemini(rewritePrompt,
               { temperature: 0.3, jsonMode: true, maxOutputTokens: 1600, useCache: false, responseSchema: CREATIVE_REWRITE_RESPONSE_SCHEMA, _endpoint: "improve_creative" },
             );
@@ -10051,6 +10053,26 @@ async function enrichCreativesWithScoresAndImages(creatives: any[], context: {
       const siblings = improvedList.filter((_, i) => i !== index);
       const feedback = `Repare somente ${fields.join(", ")}, repetidos em outro card. Nao repita estes textos: ${JSON.stringify(siblings.map(c => ({ headline: c.headline, description: c.description })))}. Use apenas fatos confirmados.\n`;
       improvedList[index] = await improveCreativeIfWeak(improvedList[index], index, fields, feedback, siblings);
+    }
+    // Card de video sem roteiro: repara so aquele card (campo script), no maximo REPAROS_DE_ROTEIRO_MAX vezes,
+    // em vez de derrubar a campanha inteira. O que sobrar sai em `issues` com o numero do card e o motivo.
+    const orcamentoDeRoteiro = criarOrcamentoDeIA(); // limite global de chamadas de IA do reparo, por campanha
+    const reparoRoteiro = await repararRoteiros(improvedList, (card, i, tentativa) => improveCreativeIfWeak(
+      card, i, ["script"],
+      `O campo script (roteiro do video) deste card esta vazio (tentativa ${tentativa}). Escreva somente o roteiro, em ate ${CREATIVE_TEXT_LIMITS.script} caracteres, sem inventar fatos que nao estejam nos dados confirmados.`,
+      [], orcamentoDeRoteiro,
+    ), undefined, () => !orcamentoDeRoteiro.esgotado);
+    if (reparoRoteiro.reparados.length || reparoRoteiro.falhas.length) {
+      log.warn("ai", "Reparo de roteiro por card", { reparados: reparoRoteiro.reparados.map(i => i + 1), semRoteiro: reparoRoteiro.falhas.map(i => i + 1) });
+    }
+    reparoRoteiro.lista.forEach((c, i) => { improvedList[i] = c; });
+    // Limite global de chamadas de IA do reparo de roteiro: falha clara dizendo quais cards ficaram sem roteiro.
+    if (orcamentoDeRoteiro.esgotado) {
+      const semRoteiro = improvedList.map((c, i) => (roteiroFaltando(c) ? i : -1)).filter(i => i >= 0);
+      if (semRoteiro.length) {
+        log.warn("ai", "Limite de chamadas de IA do reparo de roteiro atingido", { limite: orcamentoDeRoteiro.max, usadas: orcamentoDeRoteiro.usadas, cardsSemRoteiro: semRoteiro.map(i => i + 1) });
+        throw new Error(`CREATIVE_REPAIR_REQUIRED: ${mensagemLimiteDeRoteiro(orcamentoDeRoteiro.max, semRoteiro)}`);
+      }
     }
     const issues = improvedList.flatMap((c, index) => [
       ...creativeTextIssues(c).map(issue => `card ${index + 1}: ${issue}`),

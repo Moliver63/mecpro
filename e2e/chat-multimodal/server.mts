@@ -9,14 +9,16 @@
  *
  * Uso: DATABASE_URL=... E2E_DIST=... node --import tsx e2e/chat-multimodal/server.mts
  */
-const DATABASE_URL = process.env.E2E_DATABASE_URL || "postgres://mec:mec@localhost:54329/mecpro";
+// Sem senha embutida no codigo: o banco do teste e-2-e vem do ambiente (ex.: E2E_DATABASE_URL=postgres://usuario:senha@localhost:PORTA/banco).
+const DATABASE_URL = process.env.E2E_DATABASE_URL;
+if (!DATABASE_URL) throw new Error("Defina E2E_DATABASE_URL para rodar o e2e do chat multimodal.");
 process.env.DATABASE_URL = DATABASE_URL;
 process.env.JWT_SECRET = "e2e-secret-e2e-secret-e2e-secret";
 process.env.SESSION_SECRET = "e2e-secret-e2e-secret-e2e-secret";
 process.env.CLOUDINARY_CLOUD_NAME = "demo";
 process.env.CLOUDINARY_API_KEY = "k";
 process.env.CLOUDINARY_API_SECRET = "s";
-process.env.GEMINI_API_KEY = "AIzaE2E-fake-key-for-local-test-only-000000";
+process.env.GEMINI_API_KEY = "e2e-chave-falsa-so-para-teste-local";
 process.env.NODE_ENV = "development";
 
 import crypto from "node:crypto";

@@ -1,3 +1,4 @@
+import { Esqueleto } from "@/components/Esqueleto";
 import { useState } from "react";
 import BackButton from "@/components/BackButton";
 import { useLocation } from "wouter";
@@ -14,7 +15,7 @@ function McpConnectionStatus() {
     onSuccess: () => utils.admin.oauthConnectionStatus.invalidate(),
   });
 
-  if (isLoading) return null;
+  if (isLoading) return <div style={{ marginBottom: 12 }}><Esqueleto altura={14} largura={220} /><style>{"@keyframes esqueleto{0%{background-position:200% 0}100%{background-position:-200% 0}}"}</style></div>;
 
   if (!connection) {
     return (
@@ -42,6 +43,26 @@ function McpConnectionStatus() {
   );
 }
 
+const ROTULO_MOTIVO: Record<string, string> = { ok: "disponível", nao_configurado: "não configurado", em_pausa: "em pausa", sem_chave_disponivel: "sem chave disponível" };
+
+type Selo = { texto: string; fundo: string; cor: string };
+function selinhoDaIA(estado: string | undefined, carregando: boolean, erro: boolean): Selo {
+  if (carregando) return { texto: "Verificando", fundo: "#f3f4f6", cor: "#6b7280" };
+  if (erro || !estado) return { texto: "Sem leitura", fundo: "#f3f4f6", cor: "#6b7280" };
+  if (estado === "ativo") return { texto: "✓ Ativo", fundo: "var(--green-xl)", cor: "var(--green-dk)" };
+  if (estado === "instavel") return { texto: "⚠ Instável", fundo: "#fef9c3", cor: "#713f12" };
+  return { texto: "✕ Fora do ar", fundo: "#fee2e2", cor: "#991b1b" };
+}
+function selinhoDeConfiguracao(valor: string | undefined, carregando: boolean, erro: boolean): Selo {
+  if (carregando) return { texto: "Verificando", fundo: "#f3f4f6", cor: "#6b7280" };
+  if (erro || !valor) return { texto: "Sem leitura", fundo: "#f3f4f6", cor: "#6b7280" };
+  // "Configurado" nao afirma que o servico externo esta no ar.
+  return valor === "configurado" ? { texto: "Configurado", fundo: "var(--green-xl)", cor: "var(--green-dk)" } : { texto: "Não configurado", fundo: "#fef9c3", cor: "#713f12" };
+}
+function SelinhoDeEstado({ texto, fundo, cor }: Selo) {
+  return <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 6, background: fundo, color: cor }}>{texto}</span>;
+}
+
 export default function Settings() {
   const { user } = useAuth();
   const [, setLocation] = useLocation();
@@ -51,6 +72,7 @@ export default function Settings() {
   const [copiedKey,  setCopiedKey]  = useState<string | null>(null);
   const [showNewKey, setShowNewKey] = useState<string | null>(null);
   const { data: integrations } = trpc.integrations.list.useQuery();
+  const { data: saude, isLoading: saudeCarregando, isError: saudeErro } = (trpc as any).servicos.saude.useQuery(undefined, { refetchInterval: 60_000, retry: false });
   const { data: apiKeys, refetch: refetchKeys } = (trpc as any).admin?.listApiKeys?.useQuery?.() ?? { data: [], refetch: () => {} };
   const activeKeysCount = (apiKeys || []).filter((k: any) => k.active).length;
   const createKey = (trpc as any).admin?.createApiKey?.useMutation?.({
@@ -65,7 +87,10 @@ export default function Settings() {
     onSuccess: () => refetchKeys?.(),
     onError:   (e: any) => alert(e.message),
   }) ?? { mutate: () => {} };
-  const metaConnected = (integrations as any[])?.some(i => i.provider === "meta" && i.isActive);
+  // Mesma fonte do painel do projeto (shared/metaConnectionState.ts, via connections.resumoDaConta).
+  const resumoMeta = (trpc as any).connections?.resumoDaConta?.useQuery?.(undefined, { retry: false })?.data as
+    | { contaAtiva: boolean; projetosAtivos: number; rotulo: string; tom: "ok" | "aviso" | "neutro"; detalhe: string } | undefined;
+  const metaConnected = resumoMeta ? resumoMeta.tom === "ok" : (integrations as any[])?.some(i => i.provider === "meta" && i.isActive);
   const [saved, setSaved] = useState(false);
   const [form, setForm] = useState({ name: user?.name || "", email: user?.email || "" });
   const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
@@ -78,6 +103,18 @@ export default function Settings() {
   // B04 FIX: alteração de senha real via tRPC
   const [pwError, setPwError] = useState("");
   const [pwSuccess, setPwSuccess] = useState(false);
+  const [pwSessaoAntiga, setPwSessaoAntiga] = useState(false); // pede novo login pelo Google
+  const temSenha = (trpc as any).auth?.hasPassword?.useQuery?.(undefined, { retry: false });
+  const semSenha = temSenha?.data?.hasPassword === false; // conta criada pelo Google
+  const definirSenha = (trpc as any).auth?.setInitialPassword?.useMutation?.({
+    onSuccess: () => {
+      setPwSuccess(true); setPwError("");
+      setPwForm({ current: "", next: "", confirm: "" });
+      temSenha?.refetch?.();
+      setTimeout(() => setPwSuccess(false), 3000);
+    },
+    onError: (err: any) => { setPwError(err.message || "Não consegui definir a senha."); setPwSessaoAntiga(err?.data?.code === "FORBIDDEN"); },
+  });
   const changePassword = trpc.auth.changePassword?.useMutation?.({
     onSuccess: () => {
       setPwSuccess(true);
@@ -168,11 +205,16 @@ export default function Settings() {
       {tab === "Segurança" && (
       <div style={{ maxWidth: 480 }}>
           <div style={{ background: "white", border: "1px solid var(--border)", borderRadius: 16, padding: 24, marginBottom: 16 }}>
-            <p style={{ fontSize: 14, fontWeight: 800, color: "var(--black)", marginBottom: 20, fontFamily: "var(--font-display)" }}>Alterar senha</p>
-            {["current", "next", "confirm"].map((k, i) => (
+            <p style={{ fontSize: 14, fontWeight: 800, color: "var(--black)", marginBottom: 20, fontFamily: "var(--font-display)" }}>{semSenha ? "Definir senha" : "Alterar senha"}</p>
+            {semSenha && (
+              <p style={{ fontSize: 12, color: "var(--muted)", margin: "-8px 0 16px", lineHeight: 1.5 }}>
+                Sua conta entrou pelo Google e ainda não tem senha. Defina uma para também poder entrar com e-mail e senha. O login com Google continua funcionando.
+              </p>
+            )}
+            {["current", "next", "confirm"].filter(k => !(semSenha && k === "current")).map((k) => (
               <div key={k} style={{ marginBottom: 16 }}>
                 <label style={{ fontSize: 12, fontWeight: 700, color: "var(--black)", display: "block", marginBottom: 6 }}>
-                  {["Senha atual", "Nova senha", "Confirmar nova senha"][i]}
+                  {({ current: "Senha atual", next: "Nova senha", confirm: "Confirmar nova senha" } as any)[k]}
                 </label>
                 <input type="password" className="input" style={{ width: "100%" }}
                   value={(pwForm as any)[k]}
@@ -182,20 +224,26 @@ export default function Settings() {
             {pwError && (
               <div style={{ background:"#fef2f2", border:"1px solid #fecaca", borderRadius:8, padding:"10px 14px", fontSize:13, color:"#dc2626", marginBottom:12 }}>
                 ⚠️ {pwError}
+                {pwSessaoAntiga && (
+                  <div style={{ marginTop: 8 }}>
+                    <a className="btn btn-sm btn-primary" href="/api/auth/google?redirect=%2Fsettings">Entrar de novo pelo Google</a>
+                  </div>
+                )}
               </div>
             )}
             {pwSuccess && (
               <div style={{ background:"#f0fdf4", border:"1px solid #bbf7d0", borderRadius:8, padding:"10px 14px", fontSize:13, color:"#15803d", marginBottom:12 }}>
-                ✓ Senha alterada com sucesso!
+                ✓ Senha salva com sucesso!
               </div>
             )}
             <button className="btn btn-md btn-green"
-              disabled={!pwForm.current || pwForm.next !== pwForm.confirm || pwForm.next.length < 8 || changePassword?.isPending}
+              disabled={(!semSenha && !pwForm.current) || pwForm.next !== pwForm.confirm || pwForm.next.length < 8 || changePassword?.isPending || definirSenha?.isPending}
               onClick={() => {
                 setPwError("");
-                changePassword?.mutate?.({ current: pwForm.current, next: pwForm.next });
+                if (semSenha) definirSenha?.mutate?.({ next: pwForm.next });
+                else changePassword?.mutate?.({ current: pwForm.current, next: pwForm.next });
               }}>
-              {changePassword?.isPending ? "Alterando..." : "Atualizar senha"}
+              {changePassword?.isPending || definirSenha?.isPending ? "Salvando..." : semSenha ? "Definir senha" : "Atualizar senha"}
             </button>
           </div>
 
@@ -316,37 +364,50 @@ export default function Settings() {
                 <p style={{ fontSize: 14, fontWeight: 700, color: "var(--black)" }}>Meta Ads</p>
               </div>
               <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 6, background: metaConnected ? "var(--green-xl)" : "#fef9c3", color: metaConnected ? "var(--green-dk)" : "#713f12" }}>
-                {metaConnected ? "✓ Conectado" : "⚠ Pendente"}
+                {resumoMeta ? `${resumoMeta.tom === "ok" ? "✓" : "⚠"} ${resumoMeta.rotulo}` : metaConnected ? "✓ Conectado" : "⚠ Pendente"}
               </span>
             </div>
-            <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 12 }}>Publique campanhas e acesse métricas reais da sua conta</p>
+            <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>Publique campanhas e acesse métricas reais da sua conta</p>
+            <p style={{ fontSize: 11, color: "var(--muted)", marginBottom: 12, lineHeight: 1.4 }}>
+              {resumoMeta?.detalhe ?? 'Este selo mostra a conexão da sua conta. Cada projeto pode ter a própria conexão por autorização; veja em "Integrações do projeto", dentro do projeto.'}
+            </p>
             <p style={{ fontSize: 12, color: "#1877f2", fontWeight: 700 }}>{metaConnected ? "Gerenciar integração →" : "Conectar agora →"}</p>
           </div>
 
-          {/* IA MECPro — B05 FIX: marca proprietária */}
+          {/* IA MECPro: estado real da cadeia de provedores (nao fixo) */}
           <div style={{ background: "white", border: "1px solid var(--border)", borderRadius: 14, padding: 20 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
               <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                 <span style={{ fontSize: 24 }}>🤖</span>
                 <p style={{ fontSize: 14, fontWeight: 700, color: "var(--black)" }}>IA MECPro</p>
               </div>
-              <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 6, background: "var(--green-xl)", color: "var(--green-dk)" }}>✓ Ativo</span>
+              <SelinhoDeEstado {...selinhoDaIA(saude?.ia?.estado, saudeCarregando, saudeErro)} />
             </div>
             <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 12 }}>Motor de inteligência artificial proprietário MECPro</p>
-            <p style={{ fontSize: 11, color: "var(--muted)", fontFamily: "monospace" }}>IA MECPro v2.0 — Configurada e operacional</p>
+            <p style={{ fontSize: 11, color: "var(--muted)" }}>
+              {saudeCarregando ? "Verificando..." : saudeErro ? "Não foi possível verificar agora." : saude?.ia?.mensagem}
+            </p>
+            {Array.isArray(saude?.ia?.provedores) && (
+              <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {saude.ia.provedores.map((p: any) => (
+                  <span key={p.id} style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "#f3f4f6", color: "var(--muted)" }}>
+                    {p.id}: {ROTULO_MOTIVO[p.motivo] || p.motivo}{p.ultimoResultado === "falha" ? " (última falhou)" : ""}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Stripe */}
+          {/* Stripe: so o estado da configuracao; nao sabemos se o servico externo esta no ar */}
           <div style={{ background: "white", border: "1px solid var(--border)", borderRadius: 14, padding: 20 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
               <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                 <span style={{ fontSize: 24 }}>💳</span>
                 <p style={{ fontSize: 14, fontWeight: 700, color: "var(--black)" }}>Stripe</p>
               </div>
-              <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 6, background: "var(--green-xl)", color: "var(--green-dk)" }}>✓ Ativo</span>
+              <SelinhoDeEstado {...selinhoDeConfiguracao(saude?.stripe, saudeCarregando, saudeErro)} />
             </div>
             <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 12 }}>Pagamentos e assinaturas</p>
-            <p style={{ fontSize: 11, color: "var(--muted)", fontFamily: "monospace" }}>Configurado via STRIPE_SECRET_KEY</p>
           </div>
 
           {/* Resend */}
@@ -356,10 +417,9 @@ export default function Settings() {
                 <span style={{ fontSize: 24 }}>📧</span>
                 <p style={{ fontSize: 14, fontWeight: 700, color: "var(--black)" }}>Resend</p>
               </div>
-              <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 6, background: "var(--green-xl)", color: "var(--green-dk)" }}>✓ Ativo</span>
+              <SelinhoDeEstado {...selinhoDeConfiguracao(saude?.resend, saudeCarregando, saudeErro)} />
             </div>
             <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 12 }}>Envio de e-mails transacionais</p>
-            <p style={{ fontSize: 11, color: "var(--muted)", fontFamily: "monospace" }}>Configurado via RESEND_API_KEY</p>
           </div>
 
         </div>

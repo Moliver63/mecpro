@@ -167,6 +167,10 @@ import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import * as db from '../db.js';
 import { getPool } from '../db.js';
 import { assertCampaignOwner, assertCompetitorOwner, ehAdmin } from '../ownership';
+import { userIdDoPayload } from '../sessionUserId';
+import { emitirTokenDeLogin, lerTokenDeLogin } from '../sessionToken';
+import { sessaoAindaValida } from '../sessionCutoff';
+import { cortesDeSessao } from '../sessionCutoffPg';
 
 /** Sessao (cookie) de usuario admin/superadmin, conferida no banco. */
 async function sessaoDeAdmin(req: any): Promise<boolean> {
@@ -198,6 +202,37 @@ const app = express();
 // ── MECPro Public REST API v1 ──────────────────────────────────────────────
 app.use('/api/v1', publicApiRouter);
 
+// GET /api/campaigns/generation-clock — hora do SERVIDOR. O cliente usa como "desde" do polling, para o
+// relogio errado do navegador nao esconder (ou inventar) o estado da geracao. Sem dados do usuario.
+app.get('/api/campaigns/generation-clock', (_req: any, res: any) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ agora: Date.now() });
+});
+
+// GET /api/campaigns/generation-status — estado real da geracao (gerando | concluida | erro) por projeto.
+// Usado pelo cliente depois de um timeout; so devolve codigo fechado e mensagem fixa.
+app.get('/api/campaigns/generation-status', async (req: any, res: any) => {
+  try {
+    const token = req.cookies?.token || (req.headers.authorization || "").replace("Bearer ", "").trim();
+    if (!token) return res.json(null);
+    const { jwtVerify } = await import('jose');
+    const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
+    const { payload } = await jwtVerify(token, secret).catch(() => ({ payload: null }));
+    const userId = userIdDoPayload(payload);
+    if (!userId) return res.json(null);
+    const projectId = parseInt(req.query.projectId as string);
+    const desde = parseInt(req.query.after as string) || 0;
+    if (!projectId) return res.json(null);
+    // Dono do projeto: so le o estado de projeto proprio.
+    const pool = await getPool();
+    if (!pool) return res.json(null);
+    const dono = await pool.query(`SELECT 1 FROM projects WHERE id = $1 AND "userId" = $2 LIMIT 1`, [projectId, userId]);
+    if (!dono.rows.length) return res.json(null);
+    const { lerGeracao } = await import('../generationStatus');
+    res.json(lerGeracao(userId, projectId, desde));
+  } catch { res.json(null); }
+});
+
 // GET /api/campaigns/latest — verifica se campanha foi criada recentemente (polling pós-timeout)
 app.get('/api/campaigns/latest', async (req: any, res: any) => {
   try {
@@ -209,8 +244,8 @@ app.get('/api/campaigns/latest', async (req: any, res: any) => {
     const { jwtVerify } = await import('jose');
     const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
     const { payload } = await jwtVerify(token, secret).catch(() => ({ payload: null }));
-    if (!payload?.sub) return res.json(null);
-    const userId = parseInt(String(payload.sub));
+    const userId = userIdDoPayload(payload);
+    if (!userId) return res.json(null);
 
     const projectId = parseInt(req.query.projectId as string);
     const after     = parseInt(req.query.after as string) || 0;
@@ -344,6 +379,18 @@ app.post('/api/webhook/sales/:provider/:token', express.raw({ type: '*/*', limit
 // Middleware JWT leve para injetar req.user (opcional — rotas públicas não precisam)
 // cookieParser + json parser registrados ANTES do marketplace para req.cookies e req.body funcionarem
 app.use(cookieParser());
+// Sessao do navegador emitida antes do corte do usuario (ex.: definiu a primeira senha e pediu para derrubar as
+// outras) deixa de valer em TODA rota: o cookie e descartado antes de qualquer handler (tRPC e Express).
+app.use(async (req: Request, _res: Response, next: NextFunction) => {
+  try {
+    const token = req.cookies?.token;
+    if (token && process.env.JWT_SECRET) {
+      const lido = await lerTokenDeLogin(token, process.env.JWT_SECRET);
+      if (lido && !sessaoAindaValida(lido.iat, await cortesDeSessao.corteDe(lido.userId))) delete req.cookies.token;
+    }
+  } catch { /* falha aberta: nunca derruba a requisicao por causa do corte */ }
+  next();
+});
 app.use(json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
@@ -569,7 +616,8 @@ app.get('/api/competitors/status', async (req: any, res: any) => {
     const { jwtVerify } = await import('jose');
     const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
     const { payload } = await jwtVerify(token, secret).catch(() => ({ payload: null }));
-    if (!payload?.sub) return res.json({ ready: false });
+    const idDoUsuario = userIdDoPayload(payload);
+    if (!idDoUsuario) return res.json({ ready: false });
 
     const competitorId = parseInt(req.query.competitorId as string);
     const after        = parseInt(req.query.after as string) || 0;
@@ -577,7 +625,7 @@ app.get('/api/competitors/status', async (req: any, res: any) => {
 
     // Concorrente do proprio usuario (auditoria 23/11, rodada 2), mesmo
     // usuario que esta rota ja identifica pelo token.
-    const usuarioStatus: any = await db.getUserById(parseInt(String(payload.sub))).catch(() => null);
+    const usuarioStatus: any = await db.getUserById(idDoUsuario).catch(() => null);
     if (!usuarioStatus) return res.json({ ready: false });
     try { await assertCompetitorOwner(db as any, usuarioStatus, competitorId); }
     catch { return res.json({ ready: false }); }
@@ -1289,12 +1337,7 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
         const user = req.user as any;
         if (!user) return res.redirect('/login?error=oauth_failed');
 
-        const { SignJWT } = await import('jose');
-        const secret = new TextEncoder().encode(process.env.JWT_SECRET!);
-        const token = await new SignJWT({ userId: user.id, role: user.role })
-          .setProtectedHeader({ alg: 'HS256' })
-          .setExpirationTime('7d')
-          .sign(secret);
+        const token = await emitirTokenDeLogin({ id: user.id, role: user.role }, process.env.JWT_SECRET!);
 
         res.cookie('token', token, {
           httpOnly: true,

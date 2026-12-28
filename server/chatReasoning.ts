@@ -1,3 +1,4 @@
+import { resumoDoRegistro, type ExtracaoLivre } from "./chatFreeText";
 import { createHash } from "node:crypto";
 import { CAMPAIGN_INTAKE_POLICY } from "./chatIntake";
 
@@ -94,7 +95,7 @@ function intencao(texto: string): "saudacao" | "briefing" | "campanha" | "conta"
  */
 export function localConversationReply(
   text: string, briefing: Record<string, unknown>,
-  contexto: { mensagens?: MensagemDaConversa[]; falhas?: FalhaDaIA[] } = {},
+  contexto: { mensagens?: MensagemDaConversa[]; falhas?: FalhaDaIA[]; registro?: ExtracaoLivre } = {},
 ): string {
   const pergunta = text.trim().toLowerCase();
   const anteriores = (contexto.mensagens || []).filter((m) => m?.role === "assistant" && typeof m.content === "string");
@@ -110,7 +111,12 @@ export function localConversationReply(
       : `${INICIO_RESPOSTA_SEM_IA} ha ${semIaAnteriores + 1} mensagens seguidas. Vale tentar de novo em alguns minutos; nada foi alterado.`;
 
   let corpo: string;
-  switch (intencao(pergunta)) {
+  const resumoRegistro = contexto.registro && (contexto.registro.registrados.length || contexto.registro.duvidas.length) ? resumoDoRegistro(contexto.registro) : "";
+  switch (resumoRegistro ? "registro" : intencao(pergunta)) {
+    case "registro":
+      // Dados basicos lidos do texto SEM IA: diz o que foi registrado e o que falta, sem prometer nada para depois.
+      corpo = `${resumoRegistro}\n${salvo}` + (faltando.length ? `\nAinda faltam: ${faltando.join(", ")}.` : "\nO briefing minimo esta completo. Envie 'continuar' quando a IA voltar para eu gerar o rascunho; nada sera publicado sem a sua confirmacao.");
+      break;
     case "saudacao":
       corpo = "Ola! Posso retomar de onde paramos assim que a IA voltar.\n" + salvo;
       break;
@@ -122,7 +128,7 @@ export function localConversationReply(
       break;
     case "campanha":
       corpo = "Para organizar os dados sem IA, envie 'Preparar campanha': voce escolhe o projeto e preenche o briefing em bloco.\n" + salvo + (faltando.length
-        ? `\nPara gerar o rascunho ainda faltam: ${faltando.join(", ")}. Voce pode mandar tudo de uma vez que eu registro assim que a IA voltar.`
+        ? `\nPara gerar o rascunho ainda faltam: ${faltando.join(", ")}. Mande orcamento, duracao em dias, regiao, plataforma e objetivo na mesma mensagem (ex.: "R$ 1.500 total, R$ 50 por dia, 30 dias, Cidade, Meta, contatos"); valores claros eu registro agora, mesmo sem a IA.`
         : "\nO briefing minimo esta completo. Envie 'continuar' quando a IA voltar para eu gerar o rascunho; nada sera publicado sem a sua confirmacao.");
       break;
     default:

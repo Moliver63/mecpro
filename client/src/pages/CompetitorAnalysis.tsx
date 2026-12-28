@@ -3,6 +3,7 @@
  * Componentes extraídos para /components/competitors/
  * Mantém: RaioX (889L) + componente principal (536L)
  */
+import { perfilSemRegiao, perfilSemEscopo, AVISO_SEM_CIDADE, AVISO_SEM_ESCOPO } from "~shared/competitorRegion";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
@@ -969,15 +970,36 @@ export default function CompetitorAnalysis() {
 
   const discoverMut = trpc.competitors.discoverCompetitors.useMutation({
     onSuccess: (data: any) => {
+      // Avisos do servidor (regiao, descartes). O de "sem cidade" ja saiu antes da busca; mostra so os novos.
+      const avisosRegiao = (data?.avisos || []).filter((a: string) => a !== AVISO_SEM_CIDADE && a !== AVISO_SEM_ESCOPO);
       if (!data?.suggestions?.length) {
-        toast.warning("Nenhum concorrente encontrado para este perfil. Tente adicionar manualmente.");
+        toast.warning(avisosRegiao[0] || "Nenhum concorrente encontrado para este perfil. Tente adicionar manualmente.", { duration: 15000 });
         return;
       }
+      if (avisosRegiao.length) toast.info(avisosRegiao.join(" "), { duration: 12000 });
       setSuggestions(data.suggestions);
-      setSelectedSugs(new Set(data.suggestions.map((_: any, i: number) => i)));
+      // Quem esta fora da regiao do cliente aparece marcado, mas nao vem pre-selecionado.
+      setSelectedSugs(new Set(data.suggestions.map((s: any, i: number) => (s.regiao === "fora_da_regiao" ? -1 : i)).filter((i: number) => i >= 0)));
     },
     onError: (e: any) => toast.error(e.message || "Erro ao buscar concorrentes"),
   });
+
+  // Sem cidade no perfil a busca nao sabe onde procurar: avisa ANTES e deixa o usuario escolher.
+  function iniciarDescoberta(forcar = false) {
+    if (!clientProfile) { toast.error("Preencha o Módulo 1 (Perfil do Cliente) primeiro."); return; }
+    if (!forcar && perfilSemEscopo(clientProfile as any)) {
+      toast.warning(AVISO_SEM_ESCOPO, { duration: 15000, action: { label: "Seguir mesmo assim", onClick: () => iniciarDescoberta(true) } });
+      return;
+    }
+    if (!forcar && perfilSemRegiao(clientProfile as any)) {
+      toast.warning(AVISO_SEM_CIDADE, {
+        duration: 15000,
+        action: { label: "Seguir mesmo assim", onClick: () => iniciarDescoberta(true) },
+      });
+      return;
+    }
+    discoverMut.mutate({ projectId });
+  }
 
   const createMut = trpc.competitors.create.useMutation({
     onSuccess: () => refetch(),
@@ -1228,10 +1250,7 @@ export default function CompetitorAnalysis() {
                 <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
                   <button className="btn btn-lg btn-green" onClick={() => setAdding(true)}>+ Adicionar manualmente</button>
                   <button
-                    onClick={() => {
-                      if (!clientProfile) { toast.error("Preencha o Módulo 1 (Perfil do Cliente) primeiro."); return; }
-                      discoverMut.mutate({ projectId });
-                    }}
+                    onClick={() => iniciarDescoberta()}
                     disabled={(discoverMut as any).isPending}
                     style={{ fontSize: 14, fontWeight: 800, padding: "12px 22px", borderRadius: 12,
                       border: "2px solid #7c3aed", background: "#faf5ff", color: "#7c3aed",
@@ -1296,6 +1315,13 @@ export default function CompetitorAnalysis() {
                               color: s.confidence === "high" ? "#166534" : s.confidence === "medium" ? "#92400e" : "#475569" }}>
                               {s.confidence === "high" ? "Alta" : s.confidence === "medium" ? "Média" : "Baixa"} confiança
                             </span>
+                            {s.regiaoRotulo && s.regiao !== "na_regiao" && (
+                              <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 20,
+                                background: s.regiao === "fora_da_regiao" ? "#fee2e2" : "#f1f5f9",
+                                color: s.regiao === "fora_da_regiao" ? "#991b1b" : "#475569" }}>
+                                {s.regiaoRotulo}
+                              </span>
+                            )}
                           </div>
                           {s.description && (
                             <p style={{ fontSize: 11, color: "#64748b", margin: "3px 0 0", lineHeight: 1.4 }}>{s.description}</p>
@@ -1420,10 +1446,7 @@ export default function CompetitorAnalysis() {
                     </span>
                     <div style={{ display: "flex", gap: 8 }}>
                       <button
-                        onClick={() => {
-                          if (!clientProfile) { toast.error("Preencha o Módulo 1 (Perfil do Cliente) primeiro."); return; }
-                          discoverMut.mutate({ projectId });
-                        }}
+                        onClick={() => iniciarDescoberta()}
                         disabled={(discoverMut as any).isPending}
                         style={{ fontSize: 12, fontWeight: 700, padding: "6px 12px", borderRadius: 8,
                           border: "1px solid #a78bfa", background: "#faf5ff", color: "#7c3aed",

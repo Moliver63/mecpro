@@ -1,3 +1,4 @@
+import { EsqueletoDeCartoes } from "@/components/Esqueleto";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
 import { useLocation } from "wouter";
@@ -17,7 +18,7 @@ export default function Projects() {
       </div>
 
       {isLoading ? (
-        <div style={{ background:"white", border:"1px solid var(--border)", borderRadius:16, padding:48, textAlign:"center", color:"var(--muted)" }}>Carregando...</div>
+        <EsqueletoDeCartoes quantidade={6} rotulo="Carregando projetos" />
       ) : !projects?.length ? (
         <div style={{ background:"white", border:"1px solid var(--border)", borderRadius:20, padding:64, textAlign:"center" }}>
           <div style={{ fontSize:48, marginBottom:16 }}>◫</div>

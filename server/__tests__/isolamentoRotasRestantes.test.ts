@@ -10,6 +10,8 @@ import { assinaturaAsaasDoUsuario } from "../asaasOwnership";
 // campaignId/projectId. Concorrentes, notificacoes, Pix de assinatura, jobs de
 // video e tres rotas Express.
 
+import { usuarioPorLogin } from "./helpers/sessao";
+
 const A = { id: 10, role: "user" };
 const B = { id: 20, role: "user" };
 const ADMIN = { id: 99, role: "admin" };
@@ -65,9 +67,9 @@ test("middleware tRPC com competitorId barra antes do resolver", async () => {
   const app = t.router({
     reanalyze: protegido.input(z.object({ competitorId: z.number(), projectId: z.number() })).mutation(() => { rodou++; return "ok"; }),
   });
-  await recusa(app.createCaller({ user: B }).reanalyze({ competitorId: 500, projectId: 2 }));
+  await recusa(app.createCaller({ user: await usuarioPorLogin(B, [A, B, ADMIN]) }).reanalyze({ competitorId: 500, projectId: 2 }));
   assert.equal(rodou, 0);
-  assert.equal(await app.createCaller({ user: A }).reanalyze({ competitorId: 500, projectId: 1 }), "ok");
+  assert.equal(await app.createCaller({ user: await usuarioPorLogin(A, [A, B, ADMIN]) }).reanalyze({ competitorId: 500, projectId: 1 }), "ok");
 });
 
 test("Pix de assinatura: so a referencia gravada pelo MecProAI para o proprio usuario", () => {

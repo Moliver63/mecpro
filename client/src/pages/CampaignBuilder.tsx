@@ -1,3 +1,4 @@
+import { ProgressoDaGeracao, useAndamentoDaGeracao } from "@/components/ProgressoDaGeracao";
 import { useState, useRef, useEffect } from "react";
 import { useSafeMutation } from "@/hooks/useSafeMutation";
 import { toast } from "sonner";
@@ -9,6 +10,10 @@ import { usePlanLimit } from "@/hooks/usePlanLimit";
 import IntelligenceRecommendation from "@/components/IntelligenceRecommendation";
 import CreativeDistributionPanel from "@/components/CreativeDistributionPanel";
 import { evaluateCampaignBriefingReadiness } from "~shared/campaignBriefingReadiness";
+import { primeiroExemploCompleto } from "~shared/exampleFill";
+import { planejarAplicacao, type PlanoDeAplicacao } from "~shared/recommendationApply";
+import { estimarResultados, benchmarkDoSegmento, fmtFaixa, fmtReais } from "~shared/budgetEstimates";
+import { ehErroDeDemora, mensagemDeGeracaoParaOUsuario, MENSAGEM_DE_ERRO_DE_GERACAO } from "~shared/generationErrors";
 
 // Objetivos alinhados com o Gerenciador de Anúncios da Meta
 // Padrão: "leads" — melhor para geração de contatos e WhatsApp
@@ -108,7 +113,11 @@ export default function CampaignBuilder() {
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagDismissed, setDiagDismissed] = useState(false);
 
+  // "demora" = pode ter continuado no servidor (consulta o estado); "definitivo" = falhou, nao consulta.
+  const erroDaGeracaoRef = useRef<"demora" | "definitivo" | null>(null);
+
   // useSafeMutation — controla loading, redirect e unmount de forma segura
+  const [geracaoDesde, setGeracaoDesde] = useState(0);
   const { execute: executeGenerate, loading: generating } = useSafeMutation(
     (input: any) => generateMutation.mutateAsync(input),
     {
@@ -118,12 +127,17 @@ export default function CampaignBuilder() {
       successMessage:  "◎ Campanha gerada com sucesso!",
       onError:         (e: any) => {
         const msg = e?.message || "";
-        const isTimeout = msg.includes("TIMEOUT") || msg.includes("demorou")
-          || msg.includes("Failed to fetch") || msg.includes("transform response");
-        if (isTimeout) {
-          toast.warning("⏱ A geração está demorando. Aguarde 10 segundos e verifique em 'Campanhas'.", { duration: 10000 });
+        if (ehErroDeDemora(msg)) {
+          erroDaGeracaoRef.current = "demora";
+          toast.warning("⏱ A geração está demorando. Vamos continuar verificando automaticamente.", { duration: 10000 });
+        } else {
+          // Erro definitivo do servidor: mensagem fixa em portugues, sem polling.
+          erroDaGeracaoRef.current = "definitivo";
+          toast.error(mensagemDeGeracaoParaOUsuario(e), { duration: 12000 });
         }
       },
+      errorMessage:    undefined,
+      silenciarToastDeErro: true,
     }
   );
 
@@ -171,6 +185,7 @@ export default function CampaignBuilder() {
 
   const [step, setStep] = useState(1);
   const [showBuilderAudit, setShowBuilderAudit] = useState(false);
+  const andamentoGeracao = useAndamentoDaGeracao(projectId, geracaoDesde, generating);
   // generating e generatingRef substituídos por useSafeMutation
   const [matchResult, setMatchResult] = useState<any>(null);
   const [matching, setMatching] = useState(false);
@@ -221,10 +236,17 @@ export default function CampaignBuilder() {
   const briefingBlocked = briefingReadiness.status === "blocked";
   const creationBlocked = !campaignCheck.allowed || profileBlocked || briefingBlocked;
 
+  // Recomendacao que muda orcamento/duracao ja definidos: espera confirmacao do usuario.
+  const [recPendente, setRecPendente] = useState<PlanoDeAplicacao | null>(null);
+  const [recSugestao, setRecSugestao] = useState<string | null>(null);
+
   // Nicho atual para recomendação de inteligência
   const currentNiche = (clientProfile as any)?.niche
     || SEGMENT_TO_NICHE[segment]
     || "geral";
+
+  // Estimativas: CPM/CTR do segmento (ou do nicho do perfil). Sem benchmark = "sem dados", nunca 0,00.
+  const estimativa = estimarResultados(form.budget, benchmarkDoSegmento(segment) ?? benchmarkDoSegmento((clientProfile as any)?.niche));
 
   // Pixel/Conversions API só é relevante quando a campanha aponta para um SITE.
   // Sem site, o destino cai em WhatsApp (wa.me) ou Página — nenhum dos dois usa pixel,
@@ -269,29 +291,52 @@ export default function CampaignBuilder() {
     }
   }
 
-  // Polling: verifica se campanha foi criada após timeout
-  async function pollForCampaign(afterTs: number, retries = 12): Promise<boolean> {
-    // 12 tentativas × 5s = 60s de polling
-    // Cobre: Gemini timeout (25s) + Groq fallback (10s) + imagens (20s) + margem
+  // Depois de um timeout a geracao continua no servidor. Consulta o ESTADO REAL
+  // (gerando | concluida | erro) e so cai em "existe campanha nova?" quando o
+  // servidor nao tem registro (reinicio, outra instancia).
+  // Retorno: "concluida" (redirect feito) | "erro" (mensagem ja exibida) | "sem_resposta".
+  async function horaDoServidor(): Promise<number> {
+    try {
+      const r = await fetch("/api/campaigns/generation-clock", { cache: "no-store" });
+      const j = await r.json();
+      if (r.ok && Number.isFinite(j?.agora)) return Number(j.agora);
+    } catch { /* sem rede: cai no relogio local */ }
+    return Date.now();
+  }
+
+  async function pollForGeneration(afterTs: number, retries = 12): Promise<"concluida" | "erro" | "sem_resposta"> {
+    // 12 tentativas × 3-5s = ~54s
     for (let i = 0; i < retries; i++) {
-      const waitMs = i < 4 ? 3000 : 5000; // primeiras 4 rápidas (3s), depois 5s
+      const waitMs = i < 4 ? 3000 : 5000;
       await new Promise(r => setTimeout(r, waitMs));
       try {
-        const res = await fetch(`/api/campaigns/latest?projectId=${projectId}&after=${afterTs}`, {
-          credentials: "include",
-        });
+        const st = await fetch(`/api/campaigns/generation-status?projectId=${projectId}&after=${afterTs}`, { credentials: "include" });
+        const estado = st.ok ? await st.json() : null;
+        if (estado?.estado === "erro") {
+          toast.error(estado.mensagem || MENSAGEM_DE_ERRO_DE_GERACAO.DESCONHECIDO, { duration: 12000 });
+          return "erro";
+        }
+        if (estado?.estado === "concluida" && estado.campaignId) {
+          toast.success("◎ Campanha gerada com sucesso!", { duration: 5000 });
+          refetch();
+          setLocation(`/projects/${projectId}/campaign/result/${estado.campaignId}`);
+          return "concluida";
+        }
+        if (estado?.estado === "gerando") continue;
+        // Sem registro no servidor: fallback pela existencia de campanha nova.
+        const res = await fetch(`/api/campaigns/latest?projectId=${projectId}&after=${afterTs}`, { credentials: "include" });
         if (res.ok) {
           const data = await res.json();
           if (data?.id) {
             toast.success("◎ Campanha gerada com sucesso!", { duration: 5000 });
             refetch();
             setLocation(`/projects/${projectId}/campaign/result/${data.id}`);
-            return true;
+            return "concluida";
           }
         }
       } catch { /* continua tentando */ }
     }
-    return false;
+    return "sem_resposta";
   }
 
   async function handleGenerate() {
@@ -303,7 +348,10 @@ export default function CampaignBuilder() {
       return;
     }
 
-    const startTs = Date.now();
+    // Hora do servidor (o relogio do navegador pode estar errado e esconder o estado da geracao).
+    const startTs = await horaDoServidor();
+    setGeracaoDesde(startTs);
+    erroDaGeracaoRef.current = null;
     const result = await executeGenerate({
       projectId,
       ...form,
@@ -323,17 +371,15 @@ export default function CampaignBuilder() {
       ].filter(Boolean).join(". "),
     });
 
-    // Se retornou null = timeout/erro — campanha pode estar sendo criada via Groq
-    if (!result) {
-      // Mostra progresso — Groq fallback pode levar até 60s
+    // null = a mutation falhou. Erro definitivo do servidor: a mensagem ja foi
+    // mostrada e NAO se faz polling. So demora/queda de rede consulta o estado.
+    if (!result && erroDaGeracaoRef.current !== "definitivo") {
       toast.loading("⏳ IA ainda processando... verificando automaticamente", { id: "poll-toast" });
-      const found = await pollForCampaign(startTs);
+      const desfecho = await pollForGeneration(startTs);
       toast.dismiss("poll-toast");
-      if (found) {
-        // redirect já foi feito dentro do pollForCampaign
-      } else {
+      if (desfecho === "sem_resposta") {
         toast.warning(
-          "⚠️ Não encontramos sua campanha. Clique em 'Campanhas geradas' ao lado — ela pode ter sido criada.",
+          "⚠️ Ainda não recebemos o resultado da geração. Confira 'Campanhas geradas' ao lado; se não aparecer, gere de novo.",
           { duration: 12000 }
         );
         refetch(); // atualiza a sidebar de campanhas
@@ -522,6 +568,9 @@ export default function CampaignBuilder() {
                           const def = getSegment(seg.value);
                           const copy = getSegmentCopy(seg.value);
                           const ctaList = def.ui.objective === "sales" ? copy.ctaSales : copy.ctaLeads;
+                          const dadosPerfil = { city: (clientProfile as any)?.city, companyName: (clientProfile as any)?.companyName };
+                          const exemploHeadline = primeiroExemploCompleto(copy.headlines, dadosPerfil);
+                          const exemploCopy = primeiroExemploCompleto(copy.shortCopies, dadosPerfil);
                           return (
                             <div style={{ marginTop: 10 }}>
                               {/* Config badges */}
@@ -530,19 +579,26 @@ export default function CampaignBuilder() {
                                 <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green-dk)", background: "var(--green-xl)", padding: "2px 8px", borderRadius: 20 }}>📘 {def.ui.platform}</span>
                                 <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green-dk)", background: "var(--green-xl)", padding: "2px 8px", borderRadius: 20 }}>💰 R$ {def.ui.budget.toLocaleString()}/mês</span>
                               </div>
-                              {/* Preview das copies do segmento */}
+                              {/* Preview das copies do segmento: so exemplo completo (colchetes preenchidos com o perfil ou descartados) */}
                               <div style={{ background: "#f0fdf4", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--green-xl)" }}>
-                                <p style={{ fontSize: 10, fontWeight: 800, color: "var(--green-dk)", margin: "0 0 6px", textTransform: "uppercase", letterSpacing: 0.5 }}>
-                                  ✍️ Copies geradas para este segmento:
-                                </p>
-                                {/* Headline de exemplo */}
-                                <p style={{ fontSize: 12, fontWeight: 700, color: "#0f172a", margin: "0 0 4px" }}>
-                                  📢 "{copy.headlines[0]}"
-                                </p>
-                                {/* Copy curta de exemplo */}
-                                <p style={{ fontSize: 11, color: "#475569", margin: "0 0 8px", lineHeight: 1.4 }}>
-                                  {copy.shortCopies[0].slice(0, 120)}{copy.shortCopies[0].length > 120 ? "..." : ""}
-                                </p>
+                                {(exemploHeadline || exemploCopy) && (
+                                  <p style={{ fontSize: 10, fontWeight: 800, color: "var(--green-dk)", margin: "0 0 6px", textTransform: "uppercase", letterSpacing: 0.5 }}>
+                                    ✍️ Exemplo de estilo para este segmento:
+                                  </p>
+                                )}
+                                {exemploHeadline && (
+                                  <p style={{ fontSize: 12, fontWeight: 700, color: "#0f172a", margin: "0 0 4px" }}>
+                                    📢 "{exemploHeadline}"
+                                  </p>
+                                )}
+                                {exemploCopy && (
+                                  <p style={{ fontSize: 11, color: "#475569", margin: "0 0 8px", lineHeight: 1.4 }}>
+                                    {exemploCopy.slice(0, 120)}{exemploCopy.length > 120 ? "..." : ""}
+                                  </p>
+                                )}
+                                {!exemploHeadline && !exemploCopy && (
+                                  <p style={{ fontSize: 11, color: "#64748b", margin: "0 0 8px" }}>Os textos serão escritos pela IA com os dados do seu cliente.</p>
+                                )}
                                 {/* CTAs */}
                                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                                   <span style={{ fontSize: 10, color: "#64748b", fontWeight: 600 }}>CTAs:</span>
@@ -729,20 +785,32 @@ export default function CampaignBuilder() {
                       })}
                     </div>
 
+                    {/* Estimativas derivadas de CPM e CTR do segmento (shared/budgetEstimates.ts). Sem dados do segmento: avisa, nao inventa. */}
                     <div style={{ marginTop: 16, background: "var(--navy)", borderRadius: 12, padding: "12px 16px" }}>
                       <p style={{ fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,.5)", marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.5 }}>Estimativas para R$ {form.budget.toLocaleString("pt-BR")}/mês</p>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
-                        {[
-                          { label: "Alcance est.", value: `${Math.round(form.budget * 8 / 10).toLocaleString()}–${Math.round(form.budget * 12 / 10).toLocaleString()}` },
-                          { label: "Cliques est.", value: `${Math.round(form.budget * 1.2).toLocaleString()}–${Math.round(form.budget * 2).toLocaleString()}` },
-                          { label: "CPC médio", value: `R$ ${(form.budget > 5000 ? 0.45 : form.budget > 1500 ? 0.60 : 0.80).toFixed(2)}` },
-                        ].map(m => (
-                          <div key={m.label} style={{ textAlign: "center" }}>
-                            <p style={{ fontSize: 13, fontWeight: 800, color: "white", margin: 0 }}>{m.value}</p>
-                            <p style={{ fontSize: 9, color: "rgba(255,255,255,.4)", margin: "2px 0 0" }}>{m.label}</p>
+                      {estimativa.semDados ? (
+                        <p style={{ fontSize: 12, color: "rgba(255,255,255,.7)", margin: 0 }}>Sem dados do segmento para estimar alcance, cliques e CPC. Escolha um segmento no passo 1 para ver as premissas.</p>
+                      ) : (
+                        <>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                            {[
+                              { label: "Alcance est. (pessoas)", value: fmtFaixa(estimativa.alcance) },
+                              { label: "Cliques est.", value: fmtFaixa(estimativa.cliques) },
+                              { label: "CPC médio", value: `${fmtReais(estimativa.cpc[0])} a ${fmtReais(estimativa.cpc[1])}` },
+                              ...(estimativa.cpl && estimativa.leads ? [
+                                { label: "CPL médio", value: `${fmtReais(estimativa.cpl[0])} a ${fmtReais(estimativa.cpl[1])}` },
+                                { label: "Leads est. no mês", value: fmtFaixa(estimativa.leads) },
+                              ] : []),
+                            ].map(m => (
+                              <div key={m.label} style={{ textAlign: "center" }}>
+                                <p style={{ fontSize: 13, fontWeight: 800, color: "white", margin: 0 }}>{m.value}</p>
+                                <p style={{ fontSize: 9, color: "rgba(255,255,255,.4)", margin: "2px 0 0" }}>{m.label}</p>
+                              </div>
+                            ))}
                           </div>
-                        ))}
-                      </div>
+                          <p style={{ fontSize: 10, color: "rgba(255,255,255,.5)", margin: "8px 0 0", lineHeight: 1.4 }}>{estimativa.premissa}</p>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -849,24 +917,37 @@ export default function CampaignBuilder() {
                     platform={form.platform}
                     objective={form.objective}
                     niche={currentNiche}
+                    orcamentoInformado={form.budget}
+                    sugestao={recPendente ? null : (recSugestao ?? null)}
                     onApply={(rec) => {
-                      const budgetMap: Record<string, number> = {
-                        low: 500, mid: 1500, high: 3000, premium: 5000,
-                      };
-                      const durationMap: Record<string, number> = {
-                        short: 7, mid: 30, long: 60,
-                      };
-                      setForm(f => ({
-                        ...f,
-                        budget:       budgetMap[rec.recommendedBudget]    ?? f.budget,
-                        duration:     durationMap[rec.recommendedDuration] ?? f.duration,
-                        extraContext: f.extraContext
-                          ? f.extraContext
-                          : `Formato recomendado: ${rec.recommendedFormat}. Gatilho: ${rec.recommendedTrigger}. CTA: ${rec.recommendedCta}. Baseado em campanhas reais do segmento ${currentNiche}.`,
-                      }));
+                      const plano = planejarAplicacao(form, rec, currentNiche);
+                      setRecSugestao(plano.formatoSugerido ? `formato ${plano.formatoSugerido} (você escolheu outro, mantivemos o seu)` : null);
+                      // Mudou orcamento ou duracao que o usuario ja tinha? Pede confirmacao mostrando o valor anterior.
+                      if (plano.mudaOrcamento || plano.mudaDuracao) { setRecPendente(plano); return; }
+                      setForm(f => ({ ...f, extraContext: plano.extraContexto || f.extraContext }));
                       toast.success("◎ Parâmetros da inteligência aplicados!");
                     }}
                   />
+                  {recPendente && (
+                    <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: "12px 14px", marginBottom: 16 }}>
+                      <p style={{ fontSize: 13, fontWeight: 800, color: "#92400e", margin: "0 0 6px" }}>Confirmar mudança nos valores da campanha?</p>
+                      {recPendente.mudaOrcamento && (
+                        <p style={{ fontSize: 12, color: "#78350f", margin: "0 0 4px" }}>Orçamento: R$ {recPendente.orcamentoAtual.toLocaleString("pt-BR")} (atual) → R$ {Number(recPendente.orcamentoNovo).toLocaleString("pt-BR")} (recomendado)</p>
+                      )}
+                      {recPendente.mudaDuracao && (
+                        <p style={{ fontSize: 12, color: "#78350f", margin: "0 0 4px" }}>Duração: {recPendente.duracaoAtual} dias (atual) → {recPendente.duracaoNova} dias (recomendado)</p>
+                      )}
+                      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                        <button className="btn btn-sm btn-green" onClick={() => {
+                          const p = recPendente;
+                          setForm(f => ({ ...f, budget: p.mudaOrcamento ? Number(p.orcamentoNovo) : f.budget, duration: p.mudaDuracao ? Number(p.duracaoNova) : f.duration, extraContext: p.extraContexto || f.extraContext }));
+                          setRecPendente(null);
+                          toast.success("◎ Parâmetros da inteligência aplicados!");
+                        }}>Aplicar mudança</button>
+                        <button className="btn btn-sm btn-ghost" onClick={() => { setRecPendente(null); toast.info("Mantivemos seus valores."); }}>Manter os meus</button>
+                      </div>
+                    </div>
+                  )}
 
                   <label style={{ fontSize: 12, fontWeight: 700, color: "var(--black)", display: "block", marginBottom: 6 }}>Nome da campanha *</label>
                   <input className="input" placeholder="Ex: Campanha Leads Q1 2026"
@@ -1682,6 +1763,7 @@ export default function CampaignBuilder() {
                           {generating || generateMutation.isPending ? "⏳ Gerando campanha..." : creationBlocked ? "⚠️ Ajuste o briefing" : "✨ Gerar com IA"}
                         </button>
                     }
+                    {(generating || generateMutation.isPending) && <ProgressoDaGeracao andamento={andamentoGeracao} />}
                   </div>
                 </div>
               </div>

@@ -1,3 +1,4 @@
+import { prontidaoDoModulo3 } from "~shared/competitorRegion";
 import BackButton from "@/components/BackButton";
 import { useState } from "react";
 import { useLocation, useParams } from "wouter";
@@ -5,6 +6,7 @@ import { calcCampaignScore } from "@/lib/campaignScore";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
 import IntegracoesDoProjeto from "@/components/IntegracoesDoProjeto";
+import { nomeDaEmpresaValido } from "~shared/profileValidation";
 
 const MODULES = [
   { key: "client",      num: 1, title: "Perfil do Cliente",       icon: "👤", desc: "Dados estratégicos do cliente",      path: "client" },
@@ -33,13 +35,18 @@ export default function ProjectDetail() {
   if (!project)  return <Layout><div style={{ textAlign: "center", padding: 60, color: "var(--muted)" }}>Projeto não encontrado</div></Layout>;
 
   // ── Percentual de conclusão ───────────────────────────────────────────────
-  const hasMarket = !!(project as any)?.marketAnalysis || (campaigns as any[]).length > 0;
+  // M3 so conta como completo com concorrente ANALISADO. Sem ele fica "dados insuficientes":
+  // DECISAO DO MICHEL (item 6): bloquear o Modulo 4 ou so avisar. Hoje so AVISA (M4 continua acessivel).
+  const prontidaoM3 = prontidaoDoModulo3(competitors as any[]);
+  const temAnaliseDeMercado = !!(project as any)?.marketAnalysis || (campaigns as any[]).length > 0;
+  const hasMarket = temAnaliseDeMercado && prontidaoM3.estado === "ok";
+  const m3Insuficiente = temAnaliseDeMercado && prontidaoM3.estado === "dados_insuficientes";
   const hasCampaign = (campaigns as any[]).length > 0;
   const latestCampaign = (campaigns as any[])[0] || null;
   const campaignScore = latestCampaign ? calcCampaignScore(latestCampaign, clientProfile) : null;
 
   const progress = [
-    !!profile,                          // M1: Perfil do cliente
+    !!profile && !!nomeDaEmpresaValido((profile as any).companyName), // M1: Perfil completo (nome da empresa obrigatório)
     (competitors as any[]).length > 0,  // M2: Concorrentes analisados
     hasMarket,                          // M3: Mercado analisado
     hasCampaign,                        // M4: Campanha gerada
@@ -149,9 +156,12 @@ export default function ProjectDetail() {
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {MODULES.map((mod, i) => {
           const done = progress[i];
+          // Modulo 3 sem concorrente analisado: AVISA, nao trava o Modulo 4 (DECISAO DO MICHEL pendente).
+          const anteriorLiberaEste = i === 0 || progress[i-1] || (i === 3 && m3Insuficiente);
+          const insuficiente = i === 2 && m3Insuficiente;
           return (
-            <div key={mod.key} className="card card-green" style={{ cursor: "pointer", opacity: i > 0 && !progress[i-1] ? .5 : 1 }}
-              onClick={() => { if (i === 0 || progress[i-1]) setLocation(`/projects/${id}/${mod.path}`); }}>
+            <div key={mod.key} className="card card-green" style={{ cursor: "pointer", opacity: !anteriorLiberaEste ? .5 : 1 }}
+              onClick={() => { if (anteriorLiberaEste) setLocation(`/projects/${id}/${mod.path}`); }}>
               <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                 <div style={{ width: 44, height: 44, borderRadius: 12, background: done ? "var(--green-l)" : "var(--off)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, flexShrink: 0 }}>
                   {mod.icon}
@@ -159,15 +169,17 @@ export default function ProjectDetail() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 11, fontWeight: 700, color: done ? "var(--green-d)" : "var(--muted)", letterSpacing: ".5px", marginBottom: 2 }}>MÓDULO {mod.num}</div>
                   <div style={{ fontSize: 15, fontWeight: 800, color: "var(--black)", marginBottom: 2 }}>{mod.title}</div>
-                  <div style={{ fontSize: 12, color: "var(--muted)" }}>{mod.desc}</div>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>{insuficiente ? `${prontidaoM3.mensagem} ${prontidaoM3.caminho}` : mod.desc}</div>
                 </div>
                 <div style={{ flexShrink: 0 }}>
                   {done ? (
                     <span style={{ fontSize: 11, fontWeight: 700, background: "var(--green-l)", color: "var(--green-d)", padding: "3px 10px", borderRadius: 20 }}>◎ Concluído</span>
+                  ) : insuficiente ? (
+                    <span style={{ fontSize: 11, fontWeight: 700, background: "#fef3c7", color: "#92400e", padding: "3px 10px", borderRadius: 20 }}>⚠ Dados insuficientes</span>
                   ) : (
                     <button className="btn btn-sm btn-primary"
-                      disabled={i > 0 && !progress[i-1]}>
-                      {i > 0 && !progress[i-1] ? "Complete o módulo anterior" : "Iniciar →"}
+                      disabled={!anteriorLiberaEste}>
+                      {!anteriorLiberaEste ? "Complete o módulo anterior" : "Iniciar →"}
                     </button>
                   )}
                 </div>

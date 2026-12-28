@@ -141,3 +141,12 @@ export function storePg(pool: Pool): ConexoesStore {
     },
   };
 }
+
+/** Estados efetivos das conexoes de TODOS os projetos do usuario (so dono, pelo JOIN com projects). Sem tokens. */
+export async function conexoesDoUsuario(pool: Pool, userId: number, provider: string): Promise<ConexaoProjeto[]> {
+  try {
+    const { rows } = await pool.query(
+      `SELECT c.* FROM project_connections c JOIN projects p ON p.id = c."projectId" WHERE p."userId" = $1 AND c.provider = $2`, [userId, provider]);
+    return rows.map(paraConexao);
+  } catch (e) { if (tabelaAusente(e)) return []; throw e; }
+}

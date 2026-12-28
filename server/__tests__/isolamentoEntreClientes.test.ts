@@ -8,6 +8,8 @@ import { assertInputOwnership, assertCampaignOwner, assertProjectOwner, type Own
 // Achado da auditoria de 23/11: rotas da tela (tRPC) liam e gravavam campanha
 // e projeto de outro cliente pelo numero. MCP e chat ja conferiam o dono.
 
+import { usuarioPorLogin } from "./helpers/sessao";
+
 const A = { id: 10, role: "user" };
 const B = { id: 20, role: "user" };
 const ADMIN = { id: 99, role: "superadmin" };
@@ -87,9 +89,9 @@ test("middleware tRPC com getRawInput barra antes do resolver rodar", async () =
   const app = t.router({
     get: protegido.input(z.object({ campaignId: z.number() })).query(() => { rodou++; return "ok"; }),
   });
-  await recusa(app.createCaller({ user: B }).get({ campaignId: 100 }));
+  await recusa(app.createCaller({ user: await usuarioPorLogin(B, [A, B, ADMIN]) }).get({ campaignId: 100 }));
   assert.equal(rodou, 0, "o resolver nao pode rodar para campanha alheia");
-  assert.equal(await app.createCaller({ user: A }).get({ campaignId: 100 }), "ok");
+  assert.equal(await app.createCaller({ user: await usuarioPorLogin(A, [A, B, ADMIN]) }).get({ campaignId: 100 }), "ok");
 });
 
 // Fonte: as duas instancias de protectedProcedure usam a checagem, e as rotas
@@ -104,8 +106,8 @@ function blocoDe(fonte: string, inicio: RegExp, tamanho = 600): string {
 }
 
 test("protectedProcedure de router.ts e de trpc.ts chamam assertInputOwnership", () => {
-  assert.match(blocoDe(ROTA, /export const protectedProcedure = /), /assertInputOwnership\([^)]*await getRawInput\(\)\)/);
-  assert.match(blocoDe(TRPC, /export const protectedProcedure = /), /assertInputOwnership\([^)]*await getRawInput\(\)\)/);
+  assert.match(blocoDe(ROTA, /export const protectedProcedure = /), /assertInputOwnership\((?:[^()]|\([^()]*\))*await getRawInput\(\)\)/);
+  assert.match(blocoDe(TRPC, /export const protectedProcedure = /), /assertInputOwnership\((?:[^()]|\([^()]*\))*await getRawInput\(\)\)/);
 });
 
 test("campaigns.get, projects.get, projects.update e projects.delete conferem o dono", () => {

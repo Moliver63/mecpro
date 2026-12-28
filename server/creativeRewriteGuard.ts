@@ -37,6 +37,27 @@ export const CREATIVE_REWRITE_RESPONSE_SCHEMA = {
   required: ["headline", "description", "copy", "hook", "cta", "pain", "solution"],
 };
 
+/**
+ * Campos que o schema declara opcionais. Provedores (Gemini/Groq/DeepSeek)
+ * devolvem `null` neles com frequencia ("script": null) e o Zod rejeita com
+ * "Expected string, received null", derrubando a campanha por um campo que
+ * poderia simplesmente faltar. null aqui equivale a ausente. Headline,
+ * description, copy, hook e cta NAO entram: null neles continua barrando.
+ * bodyText: o schema ja o aceita ausente (docs/creative-rewrite-safety.md o
+ * cita como obrigatorio; vazio "" continua barrando, so null/ausente passa).
+ */
+export const CAMPOS_OPCIONAIS_NULL_OK = ["pain", "solution", "script", "shortDescription", "bodyText"] as const;
+export function opcionalNulo(creative: any, campo: string): boolean {
+  return (CAMPOS_OPCIONAIS_NULL_OK as readonly string[]).includes(campo) && creative?.[campo] === null;
+}
+/** Copia do objeto sem os opcionais nulos (nao muda o original). */
+export function semOpcionaisNulos<T>(obj: T): T {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return obj;
+  const copia: any = { ...(obj as any) };
+  for (const k of CAMPOS_OPCIONAIS_NULL_OK) if (copia[k] === null) delete copia[k];
+  return copia;
+}
+
 export function parseCreativeRewrite(raw: string): unknown {
   const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   try { return JSON.parse(text); }
@@ -51,7 +72,7 @@ export function creativeRewriteFeedback(error: unknown): string {
 }
 
 export function acceptCreativeRewrite(original: any, response: unknown, facts: CampaignFacts, auditSegment?: (candidate: any) => string[]) {
-  const parsed = rewriteSchema.safeParse(response);
+  const parsed = rewriteSchema.safeParse(semOpcionaisNulos(response));
   if (!parsed.success) {
     // Achado real (log de producao, 21/09): "rewrite_invalid_schema"
     // acontecia com frequencia (3 de 8 tentativas de melhoria num unico
@@ -94,14 +115,138 @@ export function duplicateCreativeFields(creatives: any[], index: number): Creati
  */
 export const CAMPOS_OPCIONAIS_VAZIOS_OK = ["pain", "solution", "script", "shortDescription"] as const;
 export function opcionalVazio(creative: any, campo: string): boolean {
-  return (CAMPOS_OPCIONAIS_VAZIOS_OK as readonly string[]).includes(campo)
-    && typeof creative?.[campo] === "string" && !creative[campo].trim();
+  return opcionalNulo(creative, campo) || ((CAMPOS_OPCIONAIS_VAZIOS_OK as readonly string[]).includes(campo)
+    && typeof creative?.[campo] === "string" && !creative[campo].trim());
+}
+
+/**
+ * Roteiro (P0-4, 27/12/2026). Em anuncio comum `script` e opcional (null/ausente passa). Em card de VIDEO
+ * o roteiro e a propria peca: sem ele o criativo nao pode ser montado. Nesse caso o card e reparado sozinho
+ * (so o campo `script`, com limite de tentativas) e, se ainda faltar, a falha diz o card e o motivo.
+ */
+export const MOTIVO_ROTEIRO_AUSENTE = "roteiro ausente (obrigatorio em anuncio de video)";
+export type MidiaDoCard = "video" | "image" | "carousel";
+
+/** Texto de formato -> midia. "Stories 9:16" sozinho NAO diz nada: pode ser imagem estatica ou video. */
+function midiaDeTexto(v: unknown): MidiaDoCard | null {
+  if (typeof v !== "string" || !v.trim()) return null;
+  if (/v[ií]deo|video|reels?/i.test(v)) return "video";
+  if (/carrossel|carousel/i.test(v)) return "carousel";
+  if (/imagem|image|foto|est[aá]tic/i.test(v)) return "image";
+  return null;
+}
+
+/**
+ * Midia do card. O que o proprio card declara (mediaType, creativeType, format, type, nessa ordem) vence;
+ * so na falta disso vale o formato que o usuario pediu para a campanha ("mixed" e vazio nao decidem).
+ */
+export function midiaDoCard(creative: any, formatoPedido?: string | null): MidiaDoCard | null {
+  for (const campo of [creative?.mediaType, creative?.creativeType, creative?.format, creative?.type]) {
+    const m = midiaDeTexto(campo);
+    if (m) return m;
+  }
+  return midiaDeTexto(formatoPedido);
+}
+
+export function ehCardDeVideo(creative: any, formatoPedido?: string | null): boolean {
+  return midiaDoCard(creative, formatoPedido) === "video";
+}
+
+/**
+ * Grava `mediaType` ("video" | "image" | "carousel") em todo card cuja midia da para saber, sem mexer
+ * em mais nada. Um `mediaType` valido que ja esta no card nunca e trocado, EXCETO quando ha midia real
+ * enviada (`midiaReal`): ai a midia real manda e o rotulo da IA e ignorado.
+ */
+export function gravarMidiaDosCards<T>(lista: T[], formatoPedido?: string | null, midiaReal?: MidiaDoCard | null): T[] {
+  return lista.map((c: any) => {
+    if (!c || typeof c !== "object") return c;
+    // Foto ou video REAL enviado pelo cliente decide a midia, nunca o rotulo que a IA escreveu.
+    // So o carrossel de fotos mantem o rotulo "carousel"; qualquer outra coisa vira a midia real.
+    if (midiaReal) {
+      const rotulo = midiaDoCard({ ...c, mediaType: undefined });
+      const m: MidiaDoCard = midiaReal === "image" && rotulo === "carousel" ? "carousel" : midiaReal;
+      return c.mediaType === m ? c : { ...c, mediaType: m };
+    }
+    if (c.mediaType === "video" || c.mediaType === "image" || c.mediaType === "carousel") return c;
+    const m = midiaDoCard(c, formatoPedido);
+    return m ? { ...c, mediaType: m } : c;
+  }) as T[];
+}
+
+export function roteiroFaltando(creative: any, formatoPedido?: string | null): boolean {
+  if (!ehCardDeVideo(creative, formatoPedido)) return false;
+  const s = creative?.script;
+  return typeof s !== "string" || !s.trim();
+}
+export const REPAROS_DE_ROTEIRO_MAX = 2;
+
+/**
+ * Repara so os cards de video sem roteiro, um a um, ate `max` tentativas por card. Devolve a lista nova
+ * (mesma ordem; midia e posicao intocadas) e os cards que continuam sem roteiro. `reparar` e quem chama a IA.
+ */
+/** Limite global de chamadas de IA gastas reparando roteiro, por campanha (decisao do Michel, 27/12). */
+export const LIMITE_CHAMADAS_REPARO_ROTEIRO = 20;
+
+export interface OrcamentoDeIA {
+  readonly max: number;
+  readonly usadas: number;
+  readonly esgotado: boolean;
+  /** Reserva uma chamada. false = limite atingido (nao chame a IA). Cada chamada enviada conta, mesmo cancelada depois. */
+  tomar(): boolean;
+}
+
+export function criarOrcamentoDeIA(max: number = LIMITE_CHAMADAS_REPARO_ROTEIRO): OrcamentoDeIA {
+  let usadas = 0;
+  let recusou = false;
+  return {
+    max,
+    get usadas() { return usadas; },
+    get esgotado() { return recusou || usadas >= max; },
+    tomar() {
+      if (usadas >= max) { recusou = true; return false; }
+      usadas++;
+      return true;
+    },
+  };
+}
+
+/** Mensagem do limite: diz o limite e quais cards (numeracao 1-based, como na tela) ficaram sem roteiro. */
+export function mensagemLimiteDeRoteiro(max: number, cardsSemRoteiro: number[]): string {
+  const cards = [...new Set(cardsSemRoteiro)].sort((a, b) => a - b).map(i => i + 1).join(", ");
+  return `Limite de ${max} chamadas de IA para reparar roteiros atingido. Cards sem roteiro: ${cards}. Gere de novo ou escreva o roteiro desses cards.`;
+}
+
+export async function repararRoteiros(
+  lista: any[],
+  reparar: (card: any, index: number, tentativa: number) => Promise<any>,
+  max: number = REPAROS_DE_ROTEIRO_MAX,
+  /** Consultado antes de cada tentativa; false encerra o reparo e os cards restantes entram em `falhas`. */
+  podeTentar: () => boolean = () => true,
+): Promise<{ lista: any[]; reparados: number[]; falhas: number[] }> {
+  const saida = [...lista];
+  const reparados: number[] = [];
+  const falhas: number[] = [];
+  for (let i = 0; i < saida.length; i++) {
+    if (!roteiroFaltando(saida[i])) continue;
+    let ok = false;
+    for (let t = 1; t <= max && !ok; t++) {
+      if (!podeTentar()) break;
+      try {
+        const novo = await reparar(saida[i], i, t);
+        if (novo && !roteiroFaltando(novo)) { saida[i] = novo; ok = true; }
+      } catch { /* proxima tentativa; o motivo final sai em creativeTextIssues */ }
+    }
+    (ok ? reparados : falhas).push(i);
+  }
+  return { lista: saida, reparados, falhas };
 }
 
 export function creativeTextIssues(creative: any): string[] {
-  const texts = Object.fromEntries(Object.keys(CREATIVE_TEXT_LIMITS).filter(k => creative[k] !== undefined && !opcionalVazio(creative, k)).map(k => [k, creative[k]]));
+  const texts = Object.fromEntries(Object.keys(CREATIVE_TEXT_LIMITS).filter(k => creative[k] !== undefined && !opcionalVazio(creative, k) && !opcionalNulo(creative, k)).map(k => [k, creative[k]]));
   const result = rewriteSchema.safeParse(texts);
-  return result.success ? [] : result.error.issues.map(i => `${i.path.join(".")}: ${i.message}`);
+  const problemas = result.success ? [] : result.error.issues.map(i => `${i.path.join(".")}: ${i.message}`);
+  if (roteiroFaltando(creative)) problemas.push(`script: ${MOTIVO_ROTEIRO_AUSENTE}`);
+  return problemas;
 }
 
 function applyTextPatch(original: any, patch: Record<string, string>) {
@@ -128,9 +273,11 @@ function applyTextPatch(original: any, patch: Record<string, string>) {
 /** Accept independent valid fields without discarding them because a sibling failed.
  * The caller must still audit the complete campaign before saving/publication. */
 export function repairCreativeFields(original: any, response: unknown, facts: CampaignFacts,
-  fields: CreativeTextField[] = Object.keys(CREATIVE_TEXT_LIMITS) as CreativeTextField[]) {
+  fields: CreativeTextField[] = Object.keys(CREATIVE_TEXT_LIMITS) as CreativeTextField[],
+  /** Campos que TEM de vir na resposta mesmo com original nulo (ex.: script de card de video sem roteiro). */
+  obrigatorios: CreativeTextField[] = []) {
   if (!response || typeof response !== "object" || Array.isArray(response)) throw new Error("rewrite_invalid_schema: objeto de textos esperado");
-  const input = response as Record<string, unknown>;
+  const input = semOpcionaisNulos(response) as Record<string, unknown>;
   if (Object.keys(input).some(key => !(key in CREATIVE_TEXT_LIMITS))) throw new Error("rewrite_invalid_schema: campo nao autorizado");
   const patch: Record<string, string> = {};
   const rejected: CreativeTextField[] = [];
@@ -138,7 +285,7 @@ export function repairCreativeFields(original: any, response: unknown, facts: Ca
   for (const field of fields) {
     if (field === "bodyText" && input.copy !== undefined && fields.includes("copy")) continue;
     if (field === "shortDescription" && input.description !== undefined && fields.includes("description")) continue;
-    if (["pain", "solution", "script", "bodyText", "shortDescription"].includes(field) && original[field] === undefined && input[field] === undefined) continue;
+    if (["pain", "solution", "script", "bodyText", "shortDescription"].includes(field) && original[field] == null && input[field] === undefined && !obrigatorios.includes(field)) continue;
     const result = z.string().trim().min(1).max(CREATIVE_TEXT_LIMITS[field]).safeParse(input[field]);
     let reason = result.success ? "" : `use de 1 a ${CREATIVE_TEXT_LIMITS[field]} caracteres`;
     if (result.success) {

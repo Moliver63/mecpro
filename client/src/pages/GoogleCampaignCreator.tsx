@@ -1,3 +1,4 @@
+import { rotuloDeCta } from "~shared/ctaLabels";
 import { dividirEmFrases, prepararTextosGoogle, GOOGLE_TITULO_MAX, GOOGLE_DESCRICAO_MAX } from "~shared/googleAdsTexto";
 import React, { useState, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
@@ -81,18 +82,7 @@ function buildAdsFromCreatives(creatives: any[], finalUrl: string, _campaignType
   }
   return creatives.slice(0, 3).map(cr => {
     const hookRaw = (cr.hook || "").replace(/^["']|["']$/g, "").trim();
-    const ctaMap: Record<string, string> = {
-      LEARN_MORE:       "Saiba Mais",
-      SIGN_UP:          "Cadastre-se",
-      CONTACT_US:       "Fale Conosco",
-      APPLY_NOW:        "Solicite Agora",
-      GET_QUOTE:        "Peça Orçamento",
-      BOOK_NOW:         "Agende Agora",
-      SHOP_NOW:         "Compre Agora",
-      WHATSAPP_MESSAGE: "WhatsApp",
-      CALL_NOW:         "Ligue Agora",
-    };
-    const ctaLabel = ctaMap[(cr.cta || "").toUpperCase()] || cr.cta || "Saiba Mais";
+    const ctaLabel = rotuloDeCta(cr.cta) || "Saiba mais";
 
     // Texto inteiro ou encurtado em palavra; o que nao couber e descartado
     // (nunca cortado no meio, para nao perder o preco).

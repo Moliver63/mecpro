@@ -1,5 +1,6 @@
 import { useLocation, useParams } from "wouter";
 import { cleanAICopy } from "@/lib/cleanAITraces";
+import { textoDeExibicao, ctaParaExibir, cortarNaPalavra } from "~shared/textoExibido";
 import PlacementSelector from "@/components/PlacementSelector";
 import { PlacementPresetSelector } from "@/components/PlacementPresetSelector";
 import VSLGeneratorPanel from "@/components/VSLGeneratorPanel";
@@ -33,6 +34,7 @@ import {
   type PlacementType as GuidancePlacementType,
 } from "@/lib/placementGuidance";
 import { isRedundantHookText } from "../../../shared/campaignCopyQuality";
+import { cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
 
 const BR_STATE_OPTIONS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 const COUNTRY_OPTIONS = [
@@ -1642,7 +1644,7 @@ export default function CampaignResult() {
 
     // Copy — desenvolvimento
     if (copy) {
-      const copyTrimmed = copy.trim().slice(0, 280);
+      const copyTrimmed = textoDeExibicao(copy.trim(), 280);
       if (copyTrimmed && copyTrimmed !== headline) parts.push(copyTrimmed);
     }
 
@@ -1652,19 +1654,7 @@ export default function CampaignResult() {
     }
 
     // CTA final
-    const ctaMap: Record<string, string> = {
-      LEARN_MORE:    "👉 Saiba mais",
-      SIGN_UP:       "📝 Cadastre-se agora",
-      CONTACT_US:    "📞 Entre em contato",
-      APPLY_NOW:     "◎ Solicite agora",
-      GET_QUOTE:     "💬 Peça um orçamento",
-      BOOK_NOW:      "📅 Agende agora",
-      SHOP_NOW:      "🛒 Compre agora",
-      WHATSAPP_MESSAGE: "📲 Fale pelo WhatsApp",
-      CALL_NOW:      "📞 Ligue agora",
-      MESSAGE_PAGE:  "💬 Envie uma mensagem",
-    };
-    const ctaText = ctaMap[(cta || "").toUpperCase()] || `👉 ${cta}`;
+    const ctaText = `👉 ${ctaParaExibir(cta, (camp as any)?.objective)}`;
     parts.push(ctaText);
 
     // Hashtags baseadas no nicho / objetivo
@@ -1795,9 +1785,9 @@ export default function CampaignResult() {
   // ── SVG premium como preview de criativo ────────────────────────────────────
   function buildCreativeSvg(creative: any, format: "feed" | "stories" | "square"): string {
     try {
-      const headline = String(creative?.headline || creative?.hook || "Criativo").slice(0, 44);
-      const copy     = String(creative?.copy || creative?.bodyText || "").slice(0, 110);
-      const cta      = String(creative?.cta || "Saiba Mais").slice(0, 28);
+      const headline = textoDeExibicao(String(creative?.headline || creative?.hook || "Criativo"), 44);
+      const copy     = textoDeExibicao(String(creative?.copy || creative?.bodyText || ""), 110);
+      const cta      = cortarNaPalavra(ctaParaExibir(creative?.cta, (campaign as any)?.objective), 28);
       const funnel   = String(creative?.funnelStage || "TOF");
       const type     = String(creative?.type || creative?.format || "");
       const angle    = String(creative?.angle || "");
@@ -2204,14 +2194,16 @@ export default function CampaignResult() {
 
       {/* ── RESUMO EXECUTIVO ── */}
       {(() => {
-        const cpl    = metrics?.cpl_estimado || metrics?.cpl || null;
-        const ctr    = metrics?.ctr || null;
-        const leads  = metrics?.leads_per_month || metrics?.leads_estimados || null;
+        // Mesma fonte da secao "Metricas estimadas" (shared/campaignMetrics.ts).
+        const cplCard = cartaoDoResumo(metrics, "cpl");
+        const ctrCard = cartaoDoResumo(metrics, "ctr");
+        const leadsCard = cartaoDoResumo(metrics, "leads");
+        const cpl = cplCard.bruto, ctr = ctrCard.bruto, leads = leadsCard.bruto;
         const budget = totalDoPeriodoDaCampanha(c)?.total || 0;
 
         const getStatus = (type: string, val: any) => {
-          if (!val) return "neutral";
-          const n = parseFloat(String(val).replace(/[^0-9.,]/g, "").replace(",", "."));
+          const n = numeroDaMetrica(val);
+          if (n == null) return "neutral";
           if (type === "cpl")   return n < 100 ? "good" : n < 300 ? "warning" : "danger";
           if (type === "ctr")   return n >= 1.5 ? "good" : n >= 0.85 ? "warning" : "danger";
           if (type === "leads") return n >= 20 ? "good" : n >= 10 ? "warning" : "danger";
@@ -2261,9 +2253,9 @@ export default function CampaignResult() {
             {/* Métricas principais */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 14 }}>
               {[
-                { label: "CPL estimado",    value: cpl    ? `R$ ${parseFloat(String(cpl).replace(/[^0-9.,]/g,"").replace(",",".")).toFixed(0)}` : "—", status: cplStatus,   icon: "🎯" },
-                { label: "CTR estimado",    value: ctr    ? `${parseFloat(String(ctr).replace(/[^0-9.,]/g,"").replace(",",".")).toFixed(2)}%`    : "—", status: ctrStatus,   icon: "📉" },
-                { label: "Leads/mês est.", value: leads  ? `${Math.round(parseFloat(String(leads).replace(/[^0-9.,]/g,"").replace(",",".")))}`   : "—", status: leadsStatus, icon: "🔥" },
+                { label: "CPL estimado",    value: cplCard.texto,   status: cplStatus,   icon: "🎯" },
+                { label: "CTR estimado",    value: ctrCard.texto,   status: ctrStatus,   icon: "📉" },
+                { label: "Leads/mês est.", value: leadsCard.texto, status: leadsStatus, icon: "🔥" },
                 { label: "Budget/mês",      value: budget ? `R$ ${budget.toLocaleString("pt-BR")}`                                                     : "—", status: "neutral",  icon: "◈" },
               ].map(m => (
                 <div key={m.label} style={{ background: statusBg(m.status), borderRadius: 12, padding: "12px 14px" }}>
@@ -2598,7 +2590,7 @@ export default function CampaignResult() {
                                     display: "-webkit-box", WebkitLineClamp: 3,
                                     WebkitBoxOrient: "vertical", overflow: "hidden",
                                   }}>
-                                    {cr.headline}
+                                    {textoDeExibicao(cr.headline)}
                                   </p>
                                 )}
                                 {(cr.copy || cr.hook) && creativeFormat === "stories" && (
@@ -2609,7 +2601,7 @@ export default function CampaignResult() {
                                     display: "-webkit-box", WebkitLineClamp: 2,
                                     WebkitBoxOrient: "vertical", overflow: "hidden",
                                   }}>
-                                    {(cr.copy || cr.hook || "").slice(0, 90)}
+                                    {textoDeExibicao(cr.copy || cr.hook || "", 90)}
                                   </p>
                                 )}
                                 {cr.cta && (
@@ -2621,7 +2613,7 @@ export default function CampaignResult() {
                                     textTransform: "uppercase", letterSpacing: 0.5,
                                     boxShadow: "0 2px 12px rgba(0,0,0,0.4)",
                                   }}>
-                                    {cr.cta}
+                                    {ctaParaExibir(cr.cta, (campaign as any)?.objective)}
                                   </span>
                                 )}
                               </div>
@@ -2775,10 +2767,10 @@ export default function CampaignResult() {
                           </button>
                         </div>
                         {cr.hook && !isRedundantHookText(cr.headline, cr.hook) && <p style={{ fontSize: 11, color: "#7c3aed", fontStyle: "italic", marginBottom: 4 }}>🎣 Hook: "{cr.hook}"</p>}
-                        {cr.headline && <p style={{ fontSize: 12, color: "var(--navy)", fontWeight: 600, marginBottom: 3 }}>"{cr.headline}"</p>}
-                        {cr.copy && <p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5, marginBottom: 8 }}>{cr.copy}</p>}
+                        {cr.headline && <p style={{ fontSize: 12, color: "var(--navy)", fontWeight: 600, marginBottom: 3 }}>"{textoDeExibicao(cr.headline)}"</p>}
+                        {cr.copy && <p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5, marginBottom: 8 }}>{textoDeExibicao(cr.copy)}</p>}
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-                          {cr.cta && <span style={{ fontSize: 11, fontWeight: 700, background: "var(--navy)", color: "white", padding: "3px 10px", borderRadius: 6 }}>CTA: {cr.cta}</span>}
+                          {cr.cta && <span style={{ fontSize: 11, fontWeight: 700, background: "var(--navy)", color: "white", padding: "3px 10px", borderRadius: 6 }}>CTA: {ctaParaExibir(cr.cta, (campaign as any)?.objective)}</span>}
                           {cr.complianceRisk && (
                             <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 8px", borderRadius: 6,
                               background: cr.complianceRisk === "Baixo" ? "#dcfce7" : cr.complianceRisk === "Médio" ? "#fef3c7" : "#fee2e2",
@@ -2959,7 +2951,7 @@ export default function CampaignResult() {
                   "Otimizar landing page com CRO se necessário",
                 ],
                 kpis: [
-                  { label: "CPL alvo",       valor: String(metrics?.estimatedCPL ?? "< R$ 30") },
+                  { label: "CPL alvo",       valor: String(metricaBruta(metrics, "cpl") ?? "< R$ 30") },
                   { label: "Frequência",     valor: "< 3x" },
                   { label: "ROAS mínimo",    valor: objective === "sales" ? "> 2x" : "N/A" },
                 ],
@@ -2995,7 +2987,7 @@ export default function CampaignResult() {
                   "Criar audiências personalizadas para remarketing futuro",
                 ],
                 kpis: [
-                  { label: "CPL final",     valor: String(metrics?.estimatedCPL ?? "< R$ 30") },
+                  { label: "CPL final",     valor: String(metricaBruta(metrics, "cpl") ?? "< R$ 30") },
                   { label: "ROI geral",     valor: objective === "sales" ? "> 3x" : "Engajamento" },
                   { label: "Leads totais",  valor: `${Math.round(budgetMonthly / 25)}+ leads` },
                 ],
@@ -3192,11 +3184,11 @@ export default function CampaignResult() {
       {(() => {
         const niche = (clientProfile as any)?.niche || "";
         const budget = (clientProfile as any)?.monthlyBudget || null;
-        const ctrRaw = metrics?.estimatedCTR || metrics?.ctr || null;
-        const leadsRaw = metrics?.leadsPerMonth || metrics?.estimatedLeads || null;
+        const ctrRaw = metricaTexto(metrics, "ctr");
+        const leadsRaw = metricaTexto(metrics, "leads");
         const actionPlan = buildActionPlan(ctrRaw, plan, hooks, abTests, creativeList);
         const ctrDiag = diagnoseCTR(ctrRaw);
-        const cpcDiag = diagnoseCPC(metrics?.estimatedCPC || null, niche);
+        const cpcDiag = diagnoseCPC(metricaTexto(metrics, "cpc"), niche);
         const roiCalc = calcROI(budget, String(leadsRaw || ""), niche);
 
         return (
@@ -3326,19 +3318,19 @@ export default function CampaignResult() {
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginBottom: 14 }}>
             {[
-              { key: "estimatedCPC",  label: "CPC",   icon: "🖱️", bg: "#eff6ff",        fg: "#1e40af" },
-              { key: "estimatedCPL",  label: "CPL",   icon: "🎯", bg: "var(--green-l)", fg: "var(--green-dk)" },
-              { key: "estimatedCPM",  label: "CPM",   icon: "👁",  bg: "#f5f3ff",        fg: "#5b21b6" },
-              { key: "estimatedCTR",  label: "CTR",   icon: "📈", bg: "#fef2f2",        fg: "#991b1b" },
-              { key: "expectedROAS",  label: "ROAS",  icon: "💹", bg: "var(--green-l)", fg: "var(--green-dk)" },
-              { key: "breakEvenROAS", label: "Break-even", icon: "⚖️", bg: "#fff7ed",  fg: "#9a3412" },
-              { key: "estimatedCPA",  label: "CPA",   icon: "◍", bg: "#fff7ed",        fg: "#9a3412" },
-              { key: "leadsPerMonth", label: "Leads/mês", icon: "👥", bg: "#eff6ff",   fg: "#1e40af" },
-            ].filter(m => metrics[m.key]).map(m => (
+              { key: "cpc" as ChaveDeMetrica,           icon: "🖱️", bg: "#eff6ff",        fg: "#1e40af" },
+              { key: "cpl" as ChaveDeMetrica,           icon: "🎯", bg: "var(--green-l)", fg: "var(--green-dk)" },
+              { key: "cpm" as ChaveDeMetrica,           icon: "👁",  bg: "#f5f3ff",        fg: "#5b21b6" },
+              { key: "ctr" as ChaveDeMetrica,           icon: "📈", bg: "#fef2f2",        fg: "#991b1b" },
+              { key: "roas" as ChaveDeMetrica,          icon: "💹", bg: "var(--green-l)", fg: "var(--green-dk)" },
+              { key: "breakEvenRoas" as ChaveDeMetrica, icon: "⚖️", bg: "#fff7ed",        fg: "#9a3412" },
+              { key: "cpa" as ChaveDeMetrica,           icon: "◍", bg: "#fff7ed",        fg: "#9a3412" },
+              { key: "leads" as ChaveDeMetrica,         icon: "👥", bg: "#eff6ff",        fg: "#1e40af" },
+            ].filter(m => metricaBruta(metrics, m.key) != null).map(m => (
               <div key={m.key} style={{ background: m.bg, borderRadius: 12, padding: "14px 16px" }}>
                 <div style={{ fontSize: 18, marginBottom: 4 }}>{m.icon}</div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: m.fg, fontFamily: "var(--font-display)", marginBottom: 2 }}>{metrics[m.key]}</div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: m.fg }}>{m.label}</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: m.fg, fontFamily: "var(--font-display)", marginBottom: 2 }}>{String(metricaBruta(metrics, m.key))}</div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: m.fg }}>{ROTULO_DA_METRICA[m.key]}</div>
               </div>
             ))}
           </div>
@@ -3525,10 +3517,10 @@ ${sc.cta}`); }}
                       📋 Copiar
                     </button>
                   </div>
-                  <p style={{ fontSize: 14, fontWeight: 800, color: "#1e1b4b", margin: "0 0 6px" }}>{sc.headline}</p>
-                  <p style={{ fontSize: 13, color: "#374151", lineHeight: 1.6, margin: "0 0 10px" }}>{sc.body}</p>
+                  <p style={{ fontSize: 14, fontWeight: 800, color: "#1e1b4b", margin: "0 0 6px" }}>{textoDeExibicao(sc.headline)}</p>
+                  <p style={{ fontSize: 13, color: "#374151", lineHeight: 1.6, margin: "0 0 10px" }}>{textoDeExibicao(sc.body)}</p>
                   <span style={{ background: "#1877f2", color: "white", fontSize: 11, fontWeight: 800, padding: "5px 14px", borderRadius: 20 }}>
-                    {sc.cta || primaryCTA}
+                    {ctaParaExibir(sc.cta || primaryCTA, (campaign as any)?.objective)}
                   </span>
                 </div>
               ))}
@@ -3908,9 +3900,9 @@ ${sc.cta}`); }}
                           score {item.score}
                         </span>
                       </div>
-                      {item.headline && <p style={{ fontSize: 13, fontWeight: 700, color: "var(--black)", margin: "0 0 4px" }}>{item.headline}</p>}
-                      {item.copy && <p style={{ fontSize: 12, color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>{item.copy}</p>}
-                      {item.cta && <p style={{ fontSize: 11, color: "#1877f2", margin: "6px 0 0", fontWeight: 700 }}>{item.cta}</p>}
+                      {item.headline && <p style={{ fontSize: 13, fontWeight: 700, color: "var(--black)", margin: "0 0 4px" }}>{textoDeExibicao(item.headline)}</p>}
+                      {item.copy && <p style={{ fontSize: 12, color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>{textoDeExibicao(item.copy)}</p>}
+                      {item.cta && <p style={{ fontSize: 11, color: "#1877f2", margin: "6px 0 0", fontWeight: 700 }}>{ctaParaExibir(item.cta, (campaign as any)?.objective)}</p>}
                     </div>
                   ))}
                 </div>

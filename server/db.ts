@@ -1,4 +1,5 @@
 import { drizzle } from "drizzle-orm/node-postgres";
+import { nomeParaGravar, traduzirErroDeBancoDoPerfil, ErroDePerfil } from "../shared/profileValidation";
 import { Pool } from "pg";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import {
@@ -66,11 +67,21 @@ export async function registerUser(email: string, password: string, name: string
   const r = await db.insert(users).values({ email, name, passwordHash, loginMethod: "email" }).returning({ id: users.id });
   return getUserById(r[0].id);
 }
+/**
+ * Mensagem unica para qualquer falha de login por senha (e-mail inexistente, conta sem senha, senha errada).
+ * Quem digita o e-mail ainda nao provou ser o dono, entao a mensagem nao pode confirmar que a conta existe
+ * nem dizer como ela entra. Ela so lembra que existe o login social para quem costuma usa-lo.
+ * DECISAO DO MICHEL: texto exato desta mensagem (hoje: generico, sem revelar se o e-mail existe).
+ */
+export const MENSAGEM_LOGIN_INVALIDO =
+  "E-mail ou senha incorretos. Se você costuma entrar com o Google, use o botão Entrar com Google.";
+// Hash descartavel para gastar o mesmo tempo de bcrypt quando nao ha conta ou senha cadastrada.
+const HASH_DE_EQUALIZACAO = "$2b$10$XWLM/yBFY942CQr8VuAv9utlx5hQFPalT4RAt6IXP4n6OsAtLgaRS";
 export async function loginUser(email: string, password: string) {
   const user = await getUserByEmail(email);
-  if (!user || !user.passwordHash) throw new Error("Credenciais inválidas");
-  const valid = await bcrypt.compare(password, user.passwordHash);
-  if (!valid) throw new Error("Credenciais inválidas");
+  const hash = user?.passwordHash || HASH_DE_EQUALIZACAO;
+  const valid = await bcrypt.compare(password, hash).catch(() => false);
+  if (!user || !user.passwordHash || !valid) throw new Error(MENSAGEM_LOGIN_INVALIDO);
   return user;
 }
 /** B04 FIX: Altera a senha do usuário após verificar a senha atual */
@@ -199,10 +210,20 @@ export async function getClientProfileByProjectId(projectId: number) {
 export async function upsertClientProfile(data: InsertClientProfile) {
   const db = await getDb(); if (!db) throw new Error("DB unavailable");
   const existing = await getClientProfileByProjectId(data.projectId);
-  if (existing) {
-    await db.update(clientProfiles).set({ ...data, updatedAt: new Date() }).where(eq(clientProfiles.projectId, data.projectId));
-  } else {
-    await db.insert(clientProfiles).values(data);
+  // Nome da empresa obrigatorio em todo caminho (UI, chat, MCP): nunca chega nulo ao banco (P0-3).
+  const nome = nomeParaGravar(data as any, existing as any);
+  const dados = nome === undefined ? { ...data } : { ...data, companyName: nome };
+  if (nome === undefined) delete (dados as any).companyName;
+  try {
+    if (existing) {
+      await db.update(clientProfiles).set({ ...dados, updatedAt: new Date() }).where(eq(clientProfiles.projectId, data.projectId));
+    } else {
+      await db.insert(clientProfiles).values(dados as InsertClientProfile);
+    }
+  } catch (e) {
+    const amigavel = traduzirErroDeBancoDoPerfil(e);
+    if (amigavel) throw new ErroDePerfil("banco", amigavel);
+    throw e;
   }
   return getClientProfileByProjectId(data.projectId);
 }

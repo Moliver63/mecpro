@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { htmlAvisoSenhaDefinida } from "./emailAvisoSenha";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 const FROM = process.env.EMAIL_FROM || "noreply@mecpro.com.br";
@@ -45,6 +46,16 @@ export async function sendPasswordResetEmail(email: string, name: string, token:
   });
 }
 
+
+/** Aviso ao dono: uma senha foi definida na conta. `quando` ja formatado em horario de Brasilia. */
+export async function sendPasswordSetNotice(email: string, name: string, quando: string, info: { sessoesEncerradas: boolean } = { sessoesEncerradas: false }) {
+  return resend.emails.send({
+    from: FROM,
+    to: email,
+    subject: "Uma senha foi definida na sua conta — MECPro",
+    html: htmlAvisoSenhaDefinida(name, quando, info.sessoesEncerradas),
+  });
+}
 
 export async function sendWeeklyReport(
   email: string,

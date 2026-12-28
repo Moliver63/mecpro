@@ -11,10 +11,11 @@ import { router, protectedProcedure } from "./trpc";
 import { getPool } from "../db";
 import { log } from "../logger";
 import {
-  ErroConexao, ativosPendentes, confirmarAtivo, conexaoDisponivel, desconectar, estadoEfetivo,
+  ErroConexao, ativosPendentesOuObsoleta, confirmarAtivo, conexaoDisponivel, desconectar, estadoEfetivo,
   nomeDoCookie, tokenDaConexao,
 } from "../connections/nucleo";
-import { storePg } from "../connections/storePg";
+import { storePg, conexoesDoUsuario } from "../connections/storePg";
+import { estadoMetaDoProjeto, resumoMetaDaConta, contaMetaAtiva, contaMetaValidadeDesconhecida } from "../../shared/metaConnectionState";
 import { PROVEDORES } from "../connections/rotas";
 import { resolverIntegracaoMeta } from "../connections/resolver";
 import { conferirPaginaDoProjeto } from "../connections/paginaDoProjeto";
@@ -25,6 +26,15 @@ async function loja() {
   const pool = await getPool();
   if (!pool) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Banco indisponível." });
   return { pool, store: storePg(pool) };
+}
+
+/** Le a conta Meta legada. Falha de banco NAO vira "sem conta": volta `leituraFalhou` (a tela diz que nao conseguiu verificar). */
+async function lerContaMeta(userId: number): Promise<{ legado: any; leituraFalhou: boolean }> {
+  try {
+    return { legado: await resolverIntegracaoMeta({ userId }), leituraFalhou: false };
+  } catch {
+    return { legado: null, leituraFalhou: true };
+  }
 }
 
 function traduzir(e: unknown): never {
@@ -50,10 +60,20 @@ export const connectionsRouter = router({
       if (dono == null || dono !== ctx.user!.id) throw new TRPCError({ code: "NOT_FOUND", message: "Projeto não encontrado." });
       const conexoes = await store.listarConexoes(input.projectId);
       // Só para dizer se o método atual também existe; o token não sai daqui.
-      const legado: any = await resolverIntegracaoMeta({ userId: ctx.user!.id }).catch(() => null);
+      const { legado, leituraFalhou } = await lerContaMeta(ctx.user!.id);
+      // So o estado (sem token): dispensa abrir a conexao fora do resolvedor.
+      let estadoDaMeta: "active" | "needs_reauth" | "revoked" | null = null;
+      for (const c of conexoes) if (c.provider === PROVEDORES.meta.id) estadoDaMeta = estadoEfetivo(c);
       return {
         disponivel: { meta: conexaoDisponivel(PROVEDORES.meta) },
-        metaPorUsuario: !!legado?.accessToken,
+        metaPorUsuario: contaMetaAtiva(legado),
+        // Estado unico para a tela (mesmo calculo do resumo da conta em Configuracoes).
+        estadoMeta: estadoMetaDoProjeto({
+          contaAtiva: contaMetaAtiva(legado),
+          conexaoProjeto: estadoDaMeta,
+          leituraFalhou,
+          validadeDesconhecida: contaMetaValidadeDesconhecida(legado),
+        }),
         conexoes: conexoes.map((c) => ({
           provider: c.provider,
           capability: c.capability,
@@ -67,13 +87,21 @@ export const connectionsRouter = router({
       };
     }),
 
+  /** Resumo da Meta para Configuracoes: conta + projetos do usuario, no mesmo vocabulario do painel do projeto. */
+  resumoDaConta: protectedProcedure.query(async ({ ctx }) => {
+    const { pool } = await loja();
+    const { legado, leituraFalhou } = await lerContaMeta(ctx.user!.id);
+    const lista = await conexoesDoUsuario(pool, ctx.user!.id, "meta");
+    return resumoMetaDaConta({ contaAtiva: contaMetaAtiva(legado), estadosDosProjetos: lista.map((c) => estadoEfetivo(c)), leituraFalhou, validadeDesconhecida: contaMetaValidadeDesconhecida(legado) });
+  }),
+
   /** Contas que o usuário autorizou, para a escolha depois do retorno. */
   pendentes: protectedProcedure
     .input(z.object({ attemptId: z.string().max(32) }))
     .query(async ({ ctx, input }) => {
       const { store } = await loja();
       try {
-        return await ativosPendentes({ store, userId: ctx.user!.id, attemptId: input.attemptId, cookies: (ctx.req as any)?.cookies });
+        return await ativosPendentesOuObsoleta({ store, userId: ctx.user!.id, attemptId: input.attemptId, cookies: (ctx.req as any)?.cookies });
       } catch (e) { traduzir(e); }
     }),
 
