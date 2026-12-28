@@ -1,6 +1,6 @@
 import { textoDaAnaliseEstrategica } from "~shared/analiseEstrategica";
 import { chaveDoMatch, sugestaoDeTroca } from "@/lib/plataformaDoFluxo";
-import { orcamentoInicial } from "~shared/orcamentoInicial";
+import { orcamentoInicial, orcamentoDoPerfil, valoresDoSegmento, orcamentoDoCartaoDoSegmento } from "~shared/orcamentoInicial";
 import { consultarDesfecho } from "@/lib/desfechoDaGeracao";
 import { ProgressoDaGeracao, useAndamentoDaGeracao } from "@/components/ProgressoDaGeracao";
 import { useState, useRef, useEffect } from "react";
@@ -211,6 +211,9 @@ export default function CampaignBuilder() {
     });
   }
 
+  // O que o usuario escolheu com as proprias maos nao volta atras por causa do segmento nem do perfil (carrega depois).
+  const escolhasRef = useRef<{ orcamento: boolean; plataforma: boolean }>({ orcamento: false, plataforma: false });
+
   const [form, setForm] = useState({
     name: "",
     objective: "leads",
@@ -264,6 +267,13 @@ export default function CampaignBuilder() {
     if (matchResult && matchChave && matchChave !== chaveDoMatch(form)) { setMatchResult(null); setMatchChave(""); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.platform, form.objective, form.budget, form.duration]);
+
+  // O perfil carrega depois da tela: se o usuario ainda nao escolheu orcamento, o do perfil entra.
+  useEffect(() => {
+    if (escolhasRef.current.orcamento) return;
+    const doPerfil = orcamentoDoPerfil(clientProfile);
+    if (doPerfil != null) setForm(f => (f.budget === doPerfil ? f : { ...f, budget: doPerfil }));
+  }, [clientProfile]);
 
   const STEPS = ["Segmento", "Objetivo", "Plataforma", "Orçamento", "Detalhes", "Fotos", "Match IA", "Gerar"];
 
@@ -545,10 +555,7 @@ export default function CampaignBuilder() {
                             const def = getSegment(seg.value);
                             setForm(f => ({
                               ...f,
-                              objective:    def.ui.objective,
-                              platform:     def.ui.platform,
-                              budget:       orcamentoInicial(clientProfile, def.ui.budget).valor, // perfil primeiro; padrao do segmento so sem orcamento no perfil
-                              duration:     def.ui.duration,
+                              ...valoresDoSegmento(f, def.ui, clientProfile, escolhasRef.current),
                               extraContext: def.detection.promptContext,
                             }));
                           }
@@ -579,8 +586,8 @@ export default function CampaignBuilder() {
                               {/* Config badges */}
                               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
                                 <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green-dk)", background: "var(--green-xl)", padding: "2px 8px", borderRadius: 20 }}>🎯 {def.ui.objective}</span>
-                                <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green-dk)", background: "var(--green-xl)", padding: "2px 8px", borderRadius: 20 }}>📘 {def.ui.platform}</span>
-                                <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green-dk)", background: "var(--green-xl)", padding: "2px 8px", borderRadius: 20 }}>💰 R$ {def.ui.budget.toLocaleString()}/mês</span>
+                                <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green-dk)", background: "var(--green-xl)", padding: "2px 8px", borderRadius: 20 }}>📘 {escolhasRef.current.plataforma ? form.platform : def.ui.platform}</span>
+                                <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green-dk)", background: "var(--green-xl)", padding: "2px 8px", borderRadius: 20 }}>💰 R$ {orcamentoDoCartaoDoSegmento(clientProfile, def.ui.budget, form.budget, escolhasRef.current).valor.toLocaleString("pt-BR")}/mês</span>
                               </div>
                               {/* Preview das copies do segmento: so exemplo completo (colchetes preenchidos com o perfil ou descartados) */}
                               <div style={{ background: "#f0fdf4", borderRadius: 10, padding: "10px 12px", border: "1px solid var(--green-xl)" }}>
@@ -685,6 +692,7 @@ export default function CampaignBuilder() {
                             toast.error(platformRestrictionMessage(plat.value) || "Plataforma indisponível no seu plano.");
                             return;
                           }
+                          escolhasRef.current.plataforma = true;
                           setForm(f => ({ ...f, platform: plat.value }));
                         }}
                         style={{
@@ -746,7 +754,7 @@ export default function CampaignBuilder() {
                     <div style={{ position: "relative", padding: "0 8px" }}>
                       <input
                         type="range" min={300} max={15000} step={100} value={form.budget}
-                        onChange={e => setForm(f => ({ ...f, budget: Number(e.target.value) }))}
+                        onChange={e => { escolhasRef.current.orcamento = true; setForm(f => ({ ...f, budget: Number(e.target.value) })); }}
                         style={{
                           width: "100%", height: 6, appearance: "none", WebkitAppearance: "none",
                           background: `linear-gradient(to right, var(--green) 0%, var(--green) ${((form.budget - 300) / (15000 - 300)) * 100}%, #e2e8f0 ${((form.budget - 300) / (15000 - 300)) * 100}%, #e2e8f0 100%)`,
@@ -755,7 +763,7 @@ export default function CampaignBuilder() {
                       />
                       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8 }}>
                         {[300, 1500, 3000, 7500, 15000].map(v => (
-                          <button key={v} onClick={() => setForm(f => ({ ...f, budget: v }))}
+                          <button key={v} onClick={() => { escolhasRef.current.orcamento = true; setForm(f => ({ ...f, budget: v })); }}
                             style={{
                               fontSize: 10, fontWeight: 700, color: form.budget === v ? "var(--green-d)" : "var(--muted)",
                               background: "none", border: "none", cursor: "pointer", padding: "2px 4px",
@@ -944,7 +952,7 @@ export default function CampaignBuilder() {
                       <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                         <button className="btn btn-sm btn-green" onClick={() => {
                           const p = recPendente;
-                          setForm(f => ({ ...f, budget: p.mudaOrcamento ? Number(p.orcamentoNovo) : f.budget, duration: p.mudaDuracao ? Number(p.duracaoNova) : f.duration, extraContext: p.extraContexto || f.extraContext }));
+                          if (p.mudaOrcamento) escolhasRef.current.orcamento = true; setForm(f => ({ ...f, budget: p.mudaOrcamento ? Number(p.orcamentoNovo) : f.budget, duration: p.mudaDuracao ? Number(p.duracaoNova) : f.duration, extraContext: p.extraContexto || f.extraContext }));
                           setRecPendente(null);
                           toast.success("◎ Parâmetros da inteligência aplicados!");
                         }}>Aplicar mudança</button>
