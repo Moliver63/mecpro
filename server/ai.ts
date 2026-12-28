@@ -8449,6 +8449,7 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
       });
     }
     if (Array.isArray(parsedCreatives) && parsedCreatives.length > 0) {
+      input.onEtapa?.("criativos");
       const contextoDeEnriquecimento: Parameters<typeof enrichCreativesWithScoresAndImages>[1] = {
         campaignFacts,
         objective:      input.objective,
@@ -8462,7 +8463,6 @@ PROIBIDO: headlines com menos de 20 chars ou genéricas como "Saiba mais", "Cliq
         skipAIGeneration: useEcoEngine,
         mediaFormat:    input.mediaFormat,
       };
-      input.onEtapa?.("criativos");
       const enrichedCreatives = await enrichCreativesWithScoresAndImages(parsedCreatives, contextoDeEnriquecimento);
       criativosDescartadosNaGeracao = contextoDeEnriquecimento.criativosDescartados || [];
       const variedCreatives = repairRepeatedCarouselCreatives(enrichedCreatives);
