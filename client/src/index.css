@@ -2543,3 +2543,26 @@ tbody tr:last-child td { border-bottom: none; }
 .campaign-chat-attachment-info{position:absolute;left:0;right:0;bottom:0;padding:1px 4px;font-size:9px;line-height:1.3;background:rgba(0,0,0,.55);color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .campaign-chat-attachment-retry{position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;border:0;background:#fff;color:#c00;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:3}
 @media (hover:none){.campaign-chat-attach-menu-camera{display:flex}}
+
+/* Avatar animado (JP): círculo com fundo próprio; a imagem usa multiply para o branco do JPEG sumir no fundo */
+.avatar-animado {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(15, 23, 42, 0.18);
+  isolation: isolate;
+}
+.avatar-animado-imagem,
+.avatar-animado-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  mix-blend-mode: multiply;
+  user-select: none;
+}
+.avatar-animado-video { opacity: 0; transition: opacity 0.2s ease; }
+.avatar-animado-video[data-pronto="true"] { opacity: 1; }
