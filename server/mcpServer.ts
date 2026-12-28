@@ -520,6 +520,7 @@ function orderCampaignPhotoInsights(
 // ferramenta publish_campaign, logo abaixo, ainda chama essas 3 funções
 // diretamente. import normal resolve os dois casos.
 import { getCreativeMedia, orderedCreativesForCarousel, auditCarouselCreatives } from "./carouselAudit";
+import { removerPrecosForaDoPerfil, notaDePrecoRemovido } from "./precoDoPerfil";
 
 // ── Escopo de acesso por API key ──────────────────────────────────────────
 type McpScope = "read" | "write" | "publish";
@@ -1633,8 +1634,12 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
       const visualLabels = Array.from(visualLabelsSet).slice(0, 8);
 
       const { generateCampaign } = await import("./ai");
+      // Preco so vale se vier do perfil: valor em dinheiro do texto livre que o perfil nao tem sai antes de a IA ler
+      // (teste 28/12, campanha 839: "a partir de R$ 850.000" no extraContext virou preco de anuncio).
+      const semPreco = removerPrecosForaDoPerfil(input.extraContext || "", clientProfile);
+      const notaDePreco = notaDePrecoRemovido(semPreco.removidos);
       const segmentContext = [
-        input.extraContext || "",
+        semPreco.texto,
         (input.regions?.length)   ? "Regioes: " + input.regions.join(", ")                         : "",
         (input.countries?.length) ? "Paises: "  + input.countries.join(", ")                       : "",
         input.geoCity             ? "Raio de "  + (input.geoRadius || 15) + "km em " + input.geoCity : "",
@@ -1670,7 +1675,7 @@ export function createMcpServerForUser(userId: number, scope: McpScope = "publis
           ? ` Público por idade: ${conselho.resumo} A faixa desta campanha foi ${conselho.origemDaIdade} e NÃO foi alterada automaticamente; para aplicar a sugestão, gere de novo com ageMin/ageMax ou edite o conjunto.`
           : ` Público por idade: ${conselho.resumo} A faixa desta campanha foi ${conselho.origemDaIdade}.`;
         return {
-          content: [{ type: "text", text: `Campanha gerada: "${campaign.name || input.name}" (id: ${campaign.id}) no projeto ${project.name}. Tempo total: ${Math.round(elapsed/1000)}s. Ainda não publicada na Meta.${notaDeIdade}` }],
+          content: [{ type: "text", text: `Campanha gerada: "${campaign.name || input.name}" (id: ${campaign.id}) no projeto ${project.name}. Tempo total: ${Math.round(elapsed/1000)}s. Ainda não publicada na Meta.${notaDeIdade}${notaDePreco}` }],
           structuredContent: {
             id: campaign.id,
             publicoPorIdade: conselho,
