@@ -44,6 +44,7 @@ import { listarPaginasMetaConectadas } from "./campaignPublish";
 import { chatImageTool, generateChatImage as generateChatImageBruto } from "./chatImageTools";
 import { repairMetaPageReply } from "./chatMetaPageReply";
 import { corrigirRespostaDeImagens, corrigirBloqueioInventadoDeImagem, imageTurn, registrarEstadoDeImagens } from "./chatImageReply";
+import { contextoDosProjetos, promptComContexto } from "./chatContextoDaConta";
 import { corrigirRespostaDeProjetos, corrigirAfirmacaoDeSemProjetos, afirmaQueNaoHaProjetos, projectTurn, registrarProjetosListados } from "./chatProjectReply";
 import { respostaFinalDoPasso, RESPOSTA_SEM_CONCLUSAO } from "./chatRespostaFinal";
 import { adsTurn, adsReadTools, queryChatAds, publishChatAds as publicarCampanhaNaMetaBruto, listarFormulariosChat } from "./chatAdsTools";
@@ -1253,9 +1254,9 @@ function erroEhCotaDiariaEsgotada(erro: unknown): boolean {
 // capaz via GEMINI_CHAT_MODEL_SLOW. Só aplicado nesse modo: mídia/rápida
 // seguem exatamente como antes. Exportada pura pra ser testada sem chamar
 // a API de verdade.
-export function configGeminiChat(velocidade: "rapida" | "media" | "lenta" = "media"): { model: string; config: GenerateContentConfig } {
+export function configGeminiChat(velocidade: "rapida" | "media" | "lenta" = "media", contexto?: string | null): { model: string; config: GenerateContentConfig } {
   const config: GenerateContentConfig = {
-    systemInstruction: SYSTEM_PROMPT,
+    systemInstruction: promptComContexto(SYSTEM_PROMPT, contexto),
     temperature: 0.4,
     maxOutputTokens: 2048,
     tools: [{ functionDeclarations: velocidade === "rapida" ? declaracoesGeminiRapida : declaracoesGemini }],
@@ -1521,7 +1522,7 @@ async function chamarGeminiComRetry(historico: Content[], tentativas?: number, v
     }
     try {
       const cliente = clienteGemini(chave);
-      const { model, config } = configGeminiChat(velocidade);
+      const { model, config } = configGeminiChat(velocidade, projectTurn.getStore()?.contexto);
       const restante = janelaDaTentativa(limitePorTentativa, prazoFinal - Date.now());
       return await cliente.models.generateContent({
         model, contents: historico,
@@ -1746,7 +1747,7 @@ async function chamarOpenRouterComRetry(historico: Groq.Chat.ChatCompletionMessa
 }
 
 async function tentarComOpenAICompativel(chamar: (historico: Groq.Chat.ChatCompletionMessageParam[], ferramentas: typeof ferramentasGroq) => Promise<any>, mensagens: MensagemChat[], userId: number, attachments: ChatImageAttachment[] = [], sessionId: number | null = null, velocidade: "rapida" | "media" | "lenta" = "media"): Promise<RespostaChat> {  const historico: Groq.Chat.ChatCompletionMessageParam[] = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: promptComContexto(SYSTEM_PROMPT, projectTurn.getStore()?.contexto) },
     ...mensagens.map((m) => ({ role: m.role, content: m.content }) as Groq.Chat.ChatCompletionMessageParam),
   ];
 
@@ -1995,7 +1996,7 @@ async function chamarDeepSeekChat(messages: any[], tools?: any[], maxTokens = 14
 async function tentarComDeepSeek(mensagens: MensagemChat[], userId: number, attachments: ChatImageAttachment[] = [], sessionId: number | null = null, velocidade: "rapida" | "media" | "lenta" = "media"): Promise<RespostaChat> {
   log.info("chat", "tentando DeepSeek fallback", { model: MODELO_DEEPSEEK_CHAT });
   const historico: any[] = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: promptComContexto(SYSTEM_PROMPT, projectTurn.getStore()?.contexto) },
     ...mensagens.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
   ];
 
@@ -2476,6 +2477,15 @@ chatRouter.post("/", authChat, chatSessionMiddleware, (req: any, _res, next) => 
 }, async (req: any, res) => {
   const userId = req.chatUserId as number;
   const state = briefingContext.getStore();
+  // Perfis dos projetos da conta entram no prompt do turno (falha aqui nunca derruba o chat).
+  try {
+    const loja = projectTurn.getStore();
+    if (loja) {
+      const projetos = ((await db.getProjectsByUserId(userId)) as any[]).map((p) => ({ id: p.id, name: p.name }));
+      const perfis = (await Promise.all(projetos.slice(0, 8).map((p) => db.getClientProfileByProjectId(p.id).catch(() => null)))).filter(Boolean) as any[];
+      loja.contexto = contextoDosProjetos(projetos, perfis);
+    }
+  } catch (e) { log.warn("chat", "contexto dos projetos indisponivel", { userId }); }
   const finish = async (resultado: RespostaChat) => {
     resultado = { ...resultado, resposta: await repairMetaPageReply(resultado.resposta, () => listarPaginasMetaConectadas(userId)) };
     // Trava deterministica: a correcao de contrato (dar `estado` ao modelo)
