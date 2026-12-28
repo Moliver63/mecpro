@@ -1,3 +1,4 @@
+import { planoSemanalDeOrcamento, brl } from "~shared/metricasDaCampanha";
 import { checklistDeLancamento, tituloDoTracking, bannerDePublicacao, acaoDePublicar, usaMeta, normalizarPlataforma } from "~shared/fluxoPorPlataforma";
 import { useLocation, useParams } from "wouter";
 import { cleanAICopy } from "@/lib/cleanAITraces";
@@ -37,7 +38,7 @@ import {
 } from "@/lib/placementGuidance";
 import { isRedundantHookText } from "../../../shared/campaignCopyQuality";
 import { leadsDoTexto, roiEmTexto, formatarInteiro } from "../../../shared/roiEstimado";
-import { exemploDoGlossario, kpiComLeadsDaCampanha, leadsDaCampanha, sanearMetricas, cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
+import { exemploDoGlossario, kpiComLeadsDaCampanha, leadsDaCampanha, sanearMetricas, cartaoDoResumo, metricaBruta, metricaNumerica, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
 
 const BR_STATE_OPTIONS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 const COUNTRY_OPTIONS = [
@@ -2932,12 +2933,13 @@ export default function CampaignResult() {
           // Gera planejamento semanal automático quando plan está vazio ou incompleto
           const autoWeeks = Array.from({ length: Math.min(weeks, 4) }, (_, i) => {
             const w = i + 1;
-            const budgetSem = budgetDaily * 7;
+            const semanasDoPlano = planoSemanalDeOrcamento(budgetMonthly, duration);
+            const budgetSem = semanasDoPlano[Math.min(i, semanasDoPlano.length - 1)]?.valor ?? budgetDaily * 7;
             const configs = [
               {
                 titulo: "Lançamento & Teste",
                 dias: `Dias 1–7`,
-                orcamento: `R$ ${budgetSem.toFixed(0)}/semana`,
+                orcamento: `${brl(budgetSem)}/semana`,
                 acoes: [
                   "Ativar campanhas com todos os criativos",
                   "Configurar pixel e eventos de conversão",
@@ -2946,7 +2948,7 @@ export default function CampaignResult() {
                 ],
                 kpis: [
                   { label: "CTR mínimo",   valor: "> 1,5%" },
-                  { label: "CPC máximo",   valor: `< R$ ${(typeof metrics?.estimatedCPC === "string" ? metrics.estimatedCPC.replace("R$ ","") : String(metrics?.estimatedCPC || "2,00"))}` },
+                  { label: "CPC máximo",   valor: (() => { const n = metricaNumerica(metrics, "cpc"); return n != null ? `< ${brl(n)}` : "< R$ 2,00"; })() },
                   { label: "Frequência",   valor: "< 2,5x" },
                 ],
                 decisao: "Pausar criativos com CTR < 0,8% após 3 dias",
@@ -2955,7 +2957,7 @@ export default function CampaignResult() {
               {
                 titulo: "Otimização",
                 dias: `Dias 8–14`,
-                orcamento: `R$ ${budgetSem.toFixed(0)}/semana`,
+                orcamento: `${brl(budgetSem)}/semana`,
                 acoes: [
                   "Pausar ad sets e criativos de baixa performance",
                   "Aumentar budget 20% nos ad sets vencedores",
@@ -2973,7 +2975,7 @@ export default function CampaignResult() {
               {
                 titulo: "Escala",
                 dias: `Dias 15–21`,
-                orcamento: `R$ ${(budgetSem * 1.2).toFixed(0)}/semana`,
+                orcamento: `${brl(budgetSem)}/semana`,
                 acoes: [
                   "Escalar budget +20% nos vencedores",
                   "Criar variações dos criativos de melhor performance",
@@ -2991,7 +2993,7 @@ export default function CampaignResult() {
               {
                 titulo: "Consolidação & Análise",
                 dias: `Dias 22–${duration}`,
-                orcamento: `R$ ${budgetSem.toFixed(0)}/semana`,
+                orcamento: `${brl(budgetSem)}/semana`,
                 acoes: [
                   "Avaliar performance geral vs metas",
                   "Documentar aprendizados de cada teste A/B",
