@@ -1,3 +1,4 @@
+import { orcamentoInicial } from "~shared/orcamentoInicial";
 import { consultarDesfecho } from "@/lib/desfechoDaGeracao";
 import { ProgressoDaGeracao, useAndamentoDaGeracao } from "@/components/ProgressoDaGeracao";
 import { useState, useRef, useEffect } from "react";
@@ -541,7 +542,7 @@ export default function CampaignBuilder() {
                               ...f,
                               objective:    def.ui.objective,
                               platform:     def.ui.platform,
-                              budget:       def.ui.budget,
+                              budget:       orcamentoInicial(clientProfile, def.ui.budget).valor, // perfil primeiro; padrao do segmento so sem orcamento no perfil
                               duration:     def.ui.duration,
                               extraContext: def.detection.promptContext,
                             }));
