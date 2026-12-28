@@ -64,3 +64,30 @@ test("componente: cada estado vira data-estado e rotulo acessivel; imagem do JP 
   }
   assert.ok(existsSync("client/public/avatar/jp/jp.jpg"));
 });
+
+import { fonteDoVideo, fonteParaPrecarregar } from "../avatarEstado";
+
+test("cada estado escolhe o proprio video; sem video configurado cai na imagem parada", () => {
+  for (const e of ESTADOS_DO_AVATAR) assert.equal(fonteDoVideo(AVATAR_PADRAO.videos, e), `/avatar/jp/${e}.mp4`);
+  assert.equal(fonteDoVideo({ parado: "/a.mp4" }, "pensando"), null);
+});
+
+test("pre-carga: so o do proximo estado provavel, um por vez", () => {
+  assert.equal(fonteParaPrecarregar(AVATAR_PADRAO.videos, "parado"), "/avatar/jp/pensando.mp4");
+  assert.equal(fonteParaPrecarregar(AVATAR_PADRAO.videos, "pensando"), "/avatar/jp/comemorando.mp4");
+  assert.equal(fonteParaPrecarregar(AVATAR_PADRAO.videos, "comemorando"), null);
+  assert.equal(fonteParaPrecarregar({ parado: "/a.mp4" }, "parado"), null);
+});
+
+test("markup: video mudo, em loop, autoplay, playsinline sobre a imagem parada; um unico video escondido para o proximo", () => {
+  const html = renderToStaticMarkup(createElement(AvatarAnimado, { estado: "parado" }));
+  const videos = html.match(/<video[^>]*>/g) || [];
+  assert.equal(videos.length, 2);
+  const atual = videos.find((v) => v.includes("/avatar/jp/parado.mp4"))!;
+  for (const attr of ["autoPlay", "loop", "muted", "playsInline"]) assert.ok(new RegExp(`\\b${attr.toLowerCase()}\\b`, "i").test(atual) || atual.includes(attr), attr);
+  assert.match(html, /<img class="avatar-animado-imagem"/);
+  const precarga = videos.find((v) => v.includes("/avatar/jp/pensando.mp4"))!;
+  assert.match(precarga, /hidden/);
+  assert.match(precarga, /preload="auto"/);
+  assert.doesNotMatch(html, /acenando\.mp4|comemorando\.mp4|falando\.mp4/);
+});

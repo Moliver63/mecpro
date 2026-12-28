@@ -50,3 +50,16 @@ export function proximoProvavel(atual: EstadoDoAvatar): EstadoDoAvatar | null {
     case "comemorando": return null;
   }
 }
+
+/** Vídeo que o estado deve tocar agora, ou null (sem vídeo configurado: mostra a imagem parada). */
+export function fonteDoVideo(videos: Partial<Record<EstadoDoAvatar, string>>, estado: EstadoDoAvatar): string | null {
+  return videos[estado] || null;
+}
+
+/** Único vídeo a pré-carregar: o do próximo estado provável, se existir e for diferente do que já toca. */
+export function fonteParaPrecarregar(videos: Partial<Record<EstadoDoAvatar, string>>, estado: EstadoDoAvatar): string | null {
+  const prox = proximoProvavel(estado);
+  if (!prox) return null;
+  const src = videos[prox] || null;
+  return src && src !== videos[estado] ? src : null;
+}

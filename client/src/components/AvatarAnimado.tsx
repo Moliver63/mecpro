@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { AVATAR_PADRAO, ROTULO_DO_ESTADO, type AvatarConfig, type EstadoDoAvatar } from "@/lib/avatarConfig";
+import { fonteDoVideo, fonteParaPrecarregar } from "@/lib/avatarEstado";
 
 export interface AvatarAnimadoProps {
   estado: EstadoDoAvatar;
@@ -9,8 +11,15 @@ export interface AvatarAnimadoProps {
   className?: string;
 }
 
-/** Avatar em círculo com fundo próprio. Nesta etapa mostra a imagem parada; o vídeo de cada estado entra no item 2. */
+/**
+ * Avatar em círculo com fundo próprio. A imagem parada fica sempre por baixo: é o que se vê enquanto o vídeo carrega.
+ * Cada estado toca um MP4 curto, mudo, em loop. Só o vídeo do PRÓXIMO estado provável é pré-carregado.
+ */
 export function AvatarAnimado({ estado, config = AVATAR_PADRAO, tamanho = 44, className }: AvatarAnimadoProps) {
+  const [tocando, setTocando] = useState<string | null>(null);
+  const src = fonteDoVideo(config.videos, estado);
+  const proximo = fonteParaPrecarregar(config.videos, estado);
+
   return (
     <div
       role="img"
@@ -21,6 +30,24 @@ export function AvatarAnimado({ estado, config = AVATAR_PADRAO, tamanho = 44, cl
       style={{ width: tamanho, height: tamanho, background: config.fundo }}
     >
       <img className="avatar-animado-imagem" src={config.imagem} alt="" draggable={false} />
+      {src && (
+        <video
+          key={src}
+          className="avatar-animado-video"
+          src={src}
+          data-pronto={tocando === src}
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          disablePictureInPicture
+          aria-hidden="true"
+          tabIndex={-1}
+          onPlaying={() => setTocando(src)}
+        />
+      )}
+      {proximo && <video key={`proximo:${proximo}`} src={proximo} muted playsInline preload="auto" hidden aria-hidden="true" tabIndex={-1} />}
     </div>
   );
 }
