@@ -147,3 +147,7 @@ Pendentes (decisao do Michel ou fora do escopo):
 - Campo do perfil: `businessScope` (local | regional | national | global), já existente; o Módulo 1 agora mostra "Atendimento local / regional / Nacional (venda online ou entrega para o país)" **sem valor pré-selecionado** e não deixa salvar sem escolher.
 - Local: só a região. Regional: só o estado. Nacional/global: NÃO filtra (concorrentes de outras regiões ficam) e o prompt manda priorizar o mesmo segmento/produto. Escopo não informado: não assume "local" (isso filtraria vendedor online por engano): não filtra e a tela avisa para informar no Módulo 1.
 - Limite: perfis antigos já gravados com o padrão do banco ("local") continuam como "local"; não há como saber se foi escolha. Quem vende online precisa abrir o Módulo 1 e trocar para Nacional.
+
+## Ajuste 2 do P1-3 (Michel, 27/12 20:53): um mapa de CTA só
+- AdPreviewPanel, LiveAdPreviewModal, FacebookCampaignCreator, TikTokCampaignCreator (mostrava "SHOP NOW"), GoogleCampaignCreator e o texto do post em CampaignResult passam a usar `rotuloDeCta` de `shared/ctaLabels.ts`. Os mapas próprios foram removidos (BOOK_TRAVEL entrou no mapa único). Os rótulos de alguns CTAs mudaram de redação para a do mapa único (ex.: SHOP_NOW agora é "Comprar agora" em todo lugar). O texto do post perdeu os emojis por CTA.
+- Teste `ctaSemCodigoNaTela.test.ts`: varre `client/src` e falha se aparecer mapa próprio código→rótulo, CTA exibido com `_` trocado por espaço, ou código sem rótulo no mapa único.

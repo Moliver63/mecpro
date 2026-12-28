@@ -1654,19 +1654,7 @@ export default function CampaignResult() {
     }
 
     // CTA final
-    const ctaMap: Record<string, string> = {
-      LEARN_MORE:    "👉 Saiba mais",
-      SIGN_UP:       "📝 Cadastre-se agora",
-      CONTACT_US:    "📞 Entre em contato",
-      APPLY_NOW:     "◎ Solicite agora",
-      GET_QUOTE:     "💬 Peça um orçamento",
-      BOOK_NOW:      "📅 Agende agora",
-      SHOP_NOW:      "🛒 Compre agora",
-      WHATSAPP_MESSAGE: "📲 Fale pelo WhatsApp",
-      CALL_NOW:      "📞 Ligue agora",
-      MESSAGE_PAGE:  "💬 Envie uma mensagem",
-    };
-    const ctaText = ctaMap[(cta || "").toUpperCase()] || `👉 ${cta}`;
+    const ctaText = `👉 ${ctaParaExibir(cta, (camp as any)?.objective)}`;
     parts.push(ctaText);
 
     // Hashtags baseadas no nicho / objetivo

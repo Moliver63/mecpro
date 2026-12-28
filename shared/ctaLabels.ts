@@ -10,7 +10,7 @@ export const ROTULO_CTA: Record<string, string> = {
   MESSAGE_PAGE: "Enviar mensagem", WHATSAPP_MESSAGE: "Conversar no WhatsApp", SEND_WHATSAPP_MESSAGE: "Conversar no WhatsApp",
   WHATSAPP: "Conversar no WhatsApp", GET_QUOTE: "Pedir orçamento", APPLY_NOW: "Candidate-se", CALL_NOW: "Ligar agora",
   ORDER_NOW: "Pedir agora", GET_DIRECTIONS: "Como chegar", NO_BUTTON: "Sem botão", INSTALL_MOBILE_APP: "Instalar aplicativo",
-  SEE_MORE: "Ver mais", OPEN_LINK: "Abrir link", REQUEST_TIME: "Agendar horário", PLAY_GAME: "Jogar", LISTEN_NOW: "Ouvir agora",
+  SEE_MORE: "Ver mais", BOOK_TRAVEL: "Reservar viagem", OPEN_LINK: "Abrir link", REQUEST_TIME: "Agendar horário", PLAY_GAME: "Jogar", LISTEN_NOW: "Ouvir agora",
 };
 
 export const ROTULO_FORMATO: Record<string, string> = {

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { rotuloDeCta } from "~shared/ctaLabels";
 import { useLocation, useParams } from "wouter";
 import Layout from "@/components/layout/Layout";
 import { trpc } from "@/lib/trpc";
@@ -27,12 +28,6 @@ const CTA_OPTIONS = [
   "LEARN_MORE","SHOP_NOW","SIGN_UP","CONTACT_US","GET_OFFER",
   "DOWNLOAD","BOOK_NOW","SUBSCRIBE","WATCH_MORE","SEND_MESSAGE","WHATSAPP_MESSAGE",
 ];
-const CTA_LABELS: Record<string, string> = {
-  LEARN_MORE: "Saiba Mais", SHOP_NOW: "Comprar Agora", SIGN_UP: "Cadastre-se",
-  CONTACT_US: "Entre em Contato", GET_OFFER: "Obter Oferta", DOWNLOAD: "Baixar",
-  BOOK_NOW: "Reservar Agora", SUBSCRIBE: "Inscrever-se", WATCH_MORE: "Ver Mais",
-  SEND_MESSAGE: "Enviar Mensagem", WHATSAPP_MESSAGE: "Fale no WhatsApp",
-};
 
 const PLACEMENTS = [
   { key: "fb_feed",      label: "Feed Facebook",     icon: "📘", ratio: "1.91:1" },
@@ -941,7 +936,7 @@ export default function FacebookCampaignCreator() {
             <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 6 }}>Call-to-Action</label>
             <select className="select select-sm" style={{ width: 220 }} value={creative.callToAction}
               onChange={e => setCreative(c => ({ ...c, callToAction: e.target.value }))}>
-              {CTA_OPTIONS.map(cta => <option key={cta} value={cta}>{CTA_LABELS[cta] ?? cta}</option>)}
+              {CTA_OPTIONS.map(cta => <option key={cta} value={cta}>{rotuloDeCta(cta)}</option>)}
             </select>
           </div>
         </div>
@@ -1004,7 +999,7 @@ export default function FacebookCampaignCreator() {
               { label: "Orçamento", value: `R$ ${campaign.budget}/${campaign.budgetType === "DAILY" ? "dia" : "total"}` },
               { label: "Público", value: `${adSet.ageMin}‑${adSet.ageMax} anos, ${adSet.gender === "ALL" ? "Todos" : adSet.gender}` },
               { label: "Formato", value: AD_FORMATS.find(f => f.value === creative.format)?.label ?? creative.format },
-              { label: "CTA", value: CTA_LABELS[effectiveCallToAction] ?? effectiveCallToAction },
+              { label: "CTA", value: rotuloDeCta(effectiveCallToAction) },
             ].map(item => (
               <div key={item.label}>
                 <div style={{ fontSize: 11, color: "#94a3b8" }}>{item.label}</div>
@@ -1056,7 +1051,7 @@ export default function FacebookCampaignCreator() {
                     {creative.description && <div style={{ fontSize: 11, color: "#6b7280" }}>{creative.description}</div>}
                   </div>
                   <button className="btn btn-sm btn-primary" style={{ marginTop: 10, width: "100%", background: "#1877f2", border: "none" }}>
-                    {CTA_LABELS[effectiveCallToAction] ?? effectiveCallToAction}
+                    {rotuloDeCta(effectiveCallToAction)}
                   </button>
                 </div>
               </div>

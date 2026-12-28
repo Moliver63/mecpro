@@ -17,6 +17,7 @@
  *   />
  */
 
+import { rotuloDeCta } from "~shared/ctaLabels";
 import { useState } from "react";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -122,30 +123,8 @@ const PREVIEW_PLACEMENTS: PlacementPreviewConfig[] = [
 // CTA MAP
 // ─────────────────────────────────────────────────────────────────────────────
 
-const CTA_LABELS: Record<string, string> = {
-  LEARN_MORE:       "Saiba mais",
-  SIGN_UP:          "Cadastre-se",
-  GET_QUOTE:        "Solicitar orçamento",
-  CONTACT_US:       "Fale conosco",
-  BUY_NOW:          "Comprar agora",
-  SHOP_NOW:         "Ver oferta",
-  BOOK_NOW:         "Agendar",
-  DOWNLOAD:         "Baixar",
-  SUBSCRIBE:        "Assinar",
-  WATCH_MORE:       "Ver mais",
-  GET_DIRECTIONS:   "Como chegar",
-  APPLY_NOW:        "Candidatar-se",
-  GET_OFFER:        "Ver oferta",
-  ORDER_NOW:        "Pedir agora",
-  REQUEST_TIME:     "Agendar",
-  LISTEN_NOW:       "Ouvir agora",
-  OPEN_LINK:        "Acessar",
-  SEE_MORE:         "Ver mais",
-};
-
 function getCtaLabel(cta?: string): string {
-  if (!cta) return "Saiba mais";
-  return CTA_LABELS[cta.toUpperCase()] || cta;
+  return rotuloDeCta(cta) || "Saiba mais";
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

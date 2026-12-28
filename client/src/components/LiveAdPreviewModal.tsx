@@ -34,6 +34,7 @@
  *   />
  */
 
+import { rotuloDeCta } from "~shared/ctaLabels";
 import { useState, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
@@ -96,15 +97,7 @@ function truncate(text: string, max: number) {
 }
 
 function ctaLabel(type?: string) {
-  const map: Record<string, string> = {
-    LEARN_MORE: "Saiba mais", SHOP_NOW: "Comprar", SIGN_UP: "Cadastre-se",
-    GET_QUOTE: "Solicitar orçamento", CONTACT_US: "Fale conosco",
-    DOWNLOAD: "Baixar", WATCH_MORE: "Assistir", APPLY_NOW: "Candidatar-se",
-    BOOK_TRAVEL: "Reservar", SUBSCRIBE: "Assinar",
-    WHATSAPP_MESSAGE: "💬 Enviar mensagem", WHATSAPP: "💬 WhatsApp",
-    SEND_WHATSAPP_MESSAGE: "💬 Enviar mensagem",
-  };
-  return map[type || ""] || type || "Saiba mais";
+  return rotuloDeCta(type) || "Saiba mais";
 }
 
 // ─────────────────────────────────────────────
