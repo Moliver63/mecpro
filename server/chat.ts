@@ -44,7 +44,7 @@ import { listarPaginasMetaConectadas } from "./campaignPublish";
 import { chatImageTool, generateChatImage as generateChatImageBruto } from "./chatImageTools";
 import { repairMetaPageReply } from "./chatMetaPageReply";
 import { corrigirRespostaDeImagens, corrigirBloqueioInventadoDeImagem, imageTurn, registrarEstadoDeImagens } from "./chatImageReply";
-import { corrigirRespostaDeProjetos, projectTurn, registrarProjetosListados } from "./chatProjectReply";
+import { corrigirRespostaDeProjetos, corrigirAfirmacaoDeSemProjetos, afirmaQueNaoHaProjetos, projectTurn, registrarProjetosListados } from "./chatProjectReply";
 import { respostaFinalDoPasso, RESPOSTA_SEM_CONCLUSAO } from "./chatRespostaFinal";
 import { adsTurn, adsReadTools, queryChatAds, publishChatAds as publicarCampanhaNaMetaBruto, listarFormulariosChat } from "./chatAdsTools";
 import { toolLedger, executarUmaVez, novoLivro, iniciarNovaTentativaDoLivro } from "./chatToolLedger";
@@ -2487,6 +2487,11 @@ chatRouter.post("/", authChat, chatSessionMiddleware, (req: any, _res, next) => 
     // projetos e manda apresenta-los, e em 08/10 o chat respondeu "os
     // projetos disponiveis incluem (...) e outros" — impossivel escolher.
     resultado = { ...resultado, resposta: corrigirRespostaDeProjetos(resultado.resposta, projectTurn.getStore()) };
+    // Quarta trava do mesmo tipo (28/12): "nao ha projetos" dito a quem tem projetos. Consulta so quando o texto afirma isso.
+    if (afirmaQueNaoHaProjetos(resultado.resposta)) {
+      const reais = await db.getProjectsByUserId(userId).catch(() => [] as any[]);
+      resultado = { ...resultado, resposta: corrigirAfirmacaoDeSemProjetos(resultado.resposta, reais as any[]) };
+    }
     // Nao depende do estado do turno: imagem pendente nunca impediu gerar
     // campanha, e o chat afirmou que impedia em 10/10.
     resultado = { ...resultado, resposta: corrigirBloqueioInventadoDeImagem(resultado.resposta) };

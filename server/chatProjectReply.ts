@@ -72,3 +72,29 @@ export function corrigirRespostaDeProjetos(texto: string, loja?: { projetos?: Pr
   linhas.push("Qual deles deseja usar, ou prefere criar um projeto novo do zero?");
   return linhas.join("\n");
 }
+
+// Auditoria 28/12 (projeto 130): o assistente respondeu que nao havia projetos na conta tendo projetos. A trava acima
+// so trata a lista "vaga" (e outros); esta trata a AFIRMACAO FALSA de lista vazia, usando os projetos reais do usuario
+// da requisicao (nunca de outro). O gatilho e o plural "projetos"/"nenhum projeto": "nao achei o projeto X" fica intacto.
+const AFIRMA_SEM_PROJETOS = /\bnenhum projeto\b|\bn[aã]o (?:h[aá]|existem?|tem|temos|possui|encontr\w+|localiz\w+|identific\w+|vi|consegui encontrar)(?=[\s,])[^.\n]{0,60}\bprojetos\b|\b(?:sem|zero) projetos\b|\bconta (?:est[aá] )?(?:vazia|sem projetos)\b/i;
+
+export function afirmaQueNaoHaProjetos(texto: string): boolean {
+  return !!texto && AFIRMA_SEM_PROJETOS.test(texto);
+}
+
+/** Texto original, ou a lista real quando ele diz que nao ha projetos e o usuario tem. Sem projetos reais, nao intervem. */
+export function corrigirAfirmacaoDeSemProjetos(texto: string, projetosDoUsuario: ProjetoListado[]): string {
+  if (!afirmaQueNaoHaProjetos(texto)) return texto;
+  const nomes = projetosDoUsuario
+    .filter(p => typeof p.name === "string" && p.name.trim())
+    .map(p => String(p.name).replace(/[\r\n]+/g, " ").trim());
+  if (nomes.length === 0) return texto;
+  const exibidos = nomes.slice(0, LIMITE_EXIBIDO);
+  const restantes = nomes.length - exibidos.length;
+  return [
+    `Sua conta tem ${nomes.length} projeto${nomes.length > 1 ? "s" : ""}${restantes > 0 ? ` (os ${exibidos.length} primeiros abaixo)` : ""}:`,
+    ...exibidos.map(n => `- ${n}`),
+    ...(restantes > 0 ? [`E mais ${restantes}. Posso listar o resto se precisar.`] : []),
+    "Qual deles deseja usar, ou prefere criar um projeto novo do zero?",
+  ].join("\n");
+}
