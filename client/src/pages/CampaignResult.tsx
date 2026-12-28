@@ -35,7 +35,7 @@ import {
 } from "@/lib/placementGuidance";
 import { isRedundantHookText } from "../../../shared/campaignCopyQuality";
 import { leadsDoTexto, roiEmTexto, formatarInteiro } from "../../../shared/roiEstimado";
-import { sanearMetricas, cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
+import { exemploDoGlossario, sanearMetricas, cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
 
 const BR_STATE_OPTIONS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 const COUNTRY_OPTIONS = [
@@ -3361,7 +3361,7 @@ export default function CampaignResult() {
               <div key={i} style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "12px 14px" }}>
                 <span style={{ fontSize: 12, fontWeight: 800, background: "var(--navy)", color: "white", padding: "2px 8px", borderRadius: 5, display: "inline-block", marginBottom: 6 }}>{g.term}</span>
                 <p style={{ fontSize: 12, color: "var(--black)", fontWeight: 600, marginBottom: 3 }}>{g.meaning}</p>
-                <p style={{ fontSize: 11, color: "var(--muted)" }}>Ex: {g.example}</p>
+                {exemploDoGlossario(g.term, g.example) && <p style={{ fontSize: 11, color: "var(--muted)" }}>Ex: {exemploDoGlossario(g.term, g.example)}</p>}
               </div>
             ))}
           </div>

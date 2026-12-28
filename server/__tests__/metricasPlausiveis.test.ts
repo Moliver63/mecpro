@@ -45,3 +45,18 @@ test("fiacao: a tela usa as metricas saneadas e mostra o aviso", () => {
   assert.match(s, /sanearMetricas\(extra\?\.metrics \|\| null\)/);
   assert.match(s, /avisosDeMetrica\.length > 0/);
 });
+
+import { exemploDoGlossario } from "../../shared/campaignMetrics";
+test("glossario: exemplo implausivel some e 'historico real' nao e afirmado", () => {
+  assert.equal(exemploDoGlossario("CPC", "R$ 212,20 (histórico real)"), null);
+  assert.equal(exemploDoGlossario("CTR", "58,07% (histórico real)"), null);
+  assert.equal(exemploDoGlossario("CPM", "R$ 0,00"), null);
+  assert.equal(exemploDoGlossario("CPC (Custo por Clique)", "R$ 1,20 (histórico real)"), "R$ 1,20");
+  assert.equal(exemploDoGlossario("CTR", "2,5%"), "2,5%");
+  assert.equal(exemploDoGlossario("Remarketing", "Mostrar anuncio a quem visitou o site"), "Mostrar anuncio a quem visitou o site");
+  assert.equal(exemploDoGlossario("CPL", ""), null);
+  assert.equal(exemploDoGlossario("CPL", undefined), null);
+});
+test("glossario: a pagina usa o filtro", () => {
+  assert.match(readFileSync("client/src/pages/CampaignResult.tsx", "utf8"), /exemploDoGlossario\(g\.term, g\.example\)/);
+});

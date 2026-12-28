@@ -97,3 +97,22 @@ export function sanearMetricas(metrics: unknown): MetricasSaneadas {
   }
   return { metrics: copia, avisos };
 }
+
+/**
+ * Exemplo do glossario sem o que o cliente nao deveria acreditar (quarta auditoria, 28/12): "CPC Ex: R$ 212,20
+ * (histórico real)", "CTR Ex: 58,07%", "CPM Ex: R$ 0,00". O texto vem do modelo; o numero passa pela mesma faixa
+ * plausivel das metricas, e a afirmacao "histórico real" (nao verificavel aqui) sai. Devolve null quando nao sobra exemplo.
+ */
+export function exemploDoGlossario(termo: unknown, exemplo: unknown): string | null {
+  if (typeof exemplo !== "string") return null;
+  const limpo = exemplo.replace(/\(?\s*hist[óo]rico\s+real\s*\)?/gi, "").replace(/\s+/g, " ").replace(/[\s,;:-]+$/, "").trim();
+  if (!limpo) return null;
+  const chave = (["cpc", "cpl", "cpm", "ctr"] as const).find((c) => new RegExp(`\\b${c}\\b`, "i").test(String(termo ?? "")));
+  if (!chave) return limpo;
+  const achado = limpo.match(/\d[\d.]*(?:,\d+)?|\d+(?:\.\d+)?/);
+  if (!achado) return limpo;
+  const n = numeroDaMetrica(achado[0]);
+  if (n == null) return limpo;
+  const f = FAIXA_PLAUSIVEL[chave];
+  return n < f.min || n > f.max ? null : limpo;
+}
