@@ -1,3 +1,4 @@
+import { textoDaAnaliseEstrategica } from "~shared/analiseEstrategica";
 import { planoSemanalDeOrcamento, brl } from "~shared/metricasDaCampanha";
 import { checklistDeLancamento, tituloDoTracking, bannerDePublicacao, acaoDePublicar, usaMeta, normalizarPlataforma } from "~shared/fluxoPorPlataforma";
 import { useLocation, useParams } from "wouter";
@@ -2446,7 +2447,7 @@ export default function CampaignResult() {
                   </>
                 )}
               </div>
-            )) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{JSON.stringify(adSets, null, 2)}</p>}
+            )) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{textoDaAnaliseEstrategica(JSON.stringify(adSets)) ?? "Conteúdo indisponível para exibição."}</p>}
           </div>
         )}
 
@@ -2869,7 +2870,7 @@ export default function CampaignResult() {
                   </>
                 )}
               </div>
-            )}) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{JSON.stringify(creatives, null, 2)}</p>}
+            )}) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{textoDaAnaliseEstrategica(JSON.stringify(creatives)) ?? "Conteúdo indisponível para exibição."}</p>}
           </div>
         )}
 
@@ -2917,7 +2918,7 @@ export default function CampaignResult() {
                   {stage.format && <p style={{ fontSize: 11, color: "var(--green-d)", fontWeight: 600 }}>Formato: {stage.format}</p>}
                 </div>
               </div>
-            )) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{JSON.stringify(funnel, null, 2)}</p>}
+            )) : <p style={{ fontSize: 13, color: "var(--body)", whiteSpace: "pre-wrap" }}>{textoDaAnaliseEstrategica(JSON.stringify(funnel)) ?? "Conteúdo indisponível para exibição."}</p>}
           </div>
         )}
 

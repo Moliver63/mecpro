@@ -7,6 +7,7 @@
 //             + (platform_fit×0.15) + (budget_fit×0.10) + (history_fit×0.10)
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { textoDaAnaliseEstrategica } from "../shared/analiseEstrategica";
 import * as db from "./db.js";
 import { log } from "./logger.js";
 import { gemini } from "./ai.js";
@@ -330,8 +331,9 @@ Gere uma análise estratégica em 2-3 frases explicando:
 Seja direto, técnico e específico para o nicho. Máximo 120 palavras.`;
 
       const aiReasoning = await gemini(aiPrompt, { temperature: 0.3, cacheAs: "match_score", cacheMeta: { projectId: input?.projectId, objective: input?.objective, platform: input?.platform } });
-      if (aiReasoning && aiReasoning.length > 20) {
-        finalReasoning = aiReasoning.replace(/```[^`]*```/g, "").trim();
+      const legivel = textoDaAnaliseEstrategica(aiReasoning);
+      if (legivel && legivel.length > 20) {
+        finalReasoning = legivel;
         log.info("matching", "Reasoning enriquecido com Gemini");
       }
     } catch (e: any) {

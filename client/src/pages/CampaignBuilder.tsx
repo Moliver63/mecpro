@@ -1,3 +1,4 @@
+import { textoDaAnaliseEstrategica } from "~shared/analiseEstrategica";
 import { chaveDoMatch, sugestaoDeTroca } from "@/lib/plataformaDoFluxo";
 import { orcamentoInicial } from "~shared/orcamentoInicial";
 import { consultarDesfecho } from "@/lib/desfechoDaGeracao";
@@ -1567,7 +1568,7 @@ export default function CampaignBuilder() {
                         <div style={{ background: "rgba(255,255,255,.15)", borderRadius: 6, height: 8, marginBottom: 12 }}>
                           <div style={{ background: matchResult.recommended?.score >= 80 ? "#4ade80" : "#fbbf24", borderRadius: 6, height: "100%", width: `${matchResult.recommended?.score}%` }} />
                         </div>
-                        <p style={{ fontSize: 12, color: "rgba(255,255,255,.75)", lineHeight: 1.6 }}>{matchResult.reasoning}</p>
+                        {textoDaAnaliseEstrategica(matchResult.reasoning) && <p style={{ fontSize: 12, color: "rgba(255,255,255,.75)", lineHeight: 1.6 }}>{textoDaAnaliseEstrategica(matchResult.reasoning)}</p>}
                       </div>
                       <div className="match-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 }}>
                         {[
