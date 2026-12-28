@@ -2,7 +2,7 @@ import { ImagePlus, Send, X, Video, Loader2, Zap, Gauge, Turtle, ArrowDown, Mega
 import { useRef, useState, type RefObject } from "react";
 import { ACEITA_FOTOS_E_VIDEOS } from "@/lib/chatUploads";
 import type { ChatImageAttachment, ChatMessage, ChatVideoAttachment, ChatVelocidade, PropostaDeCortes } from "@/hooks/useCampaignChat";
-import { ASSISTANT_IMAGE, SUGESTOES } from "@/hooks/useCampaignChat";
+import { ASSISTANT_IMAGE, ASSISTANT_NOME, SUGESTOES } from "@/hooks/useCampaignChat";
 
 function FormatarTexto({ texto }: { texto: string }) {
   const paragrafos = texto.split(/\n{1,}/).filter((p) => p.trim().length > 0);
@@ -222,7 +222,7 @@ export default function ChatConversationView({
           {mostrarSugestoes && (
             <>
               <section className="campaign-chat-guide-card" aria-label="Guia MecProAI">
-                <img src={ASSISTANT_IMAGE} alt="Personagem guia do MecProAI" />
+                <img src={ASSISTANT_IMAGE} alt={`${ASSISTANT_NOME}, assistente do MecProAI`} />
                 <div>
                   <strong>Vamos montar sua campanha do jeito certo.</strong>
                   <span>Me diga o segmento, objetivo, região, orçamento e os materiais que você já tem.</span>

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { estaAcompanhandoOFim } from "@/lib/chatScroll";
 import { LIMITES_PADRAO, classificarArquivo, separarArquivos, subirAnexo, type LimitesDeMidia } from "@/lib/chatUploads";
+import { AVATAR_PADRAO } from "@/lib/avatarConfig";
 
 /**
  * useCampaignChat — lógica compartilhada do assistente de campanhas via
@@ -104,7 +105,9 @@ export const SUGESTOES = [
   "Como vocês definem o orçamento da campanha?",
 ];
 
-export const ASSISTANT_IMAGE = "/mecproai-assistant.jpg";
+// Imagem do assistente: vem da configuração do avatar (um só lugar para trocar o personagem).
+export const ASSISTANT_IMAGE = AVATAR_PADRAO.imagem;
+export const ASSISTANT_NOME = AVATAR_PADRAO.nome;
 
 // Achado real (pedido de Michel, 13/09): "salvar/excluir chats" + "mostrar
 // a última campanha gerada" + "memória pra não repetir passos" — só o
