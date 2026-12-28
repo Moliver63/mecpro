@@ -34,6 +34,7 @@ import {
   type PlacementType as GuidancePlacementType,
 } from "@/lib/placementGuidance";
 import { isRedundantHookText } from "../../../shared/campaignCopyQuality";
+import { leadsDoTexto, roiEmTexto, formatarInteiro } from "../../../shared/roiEstimado";
 import { cartaoDoResumo, metricaBruta, metricaTexto, numeroDaMetrica, ROTULO_DA_METRICA, type ChaveDeMetrica } from "../../../shared/campaignMetrics";
 
 const BR_STATE_OPTIONS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
@@ -1422,7 +1423,7 @@ export default function CampaignResult() {
     const conv   = conversionRates[cat];
     const comm   = commissions[cat];
 
-    const leads = parseInt(String(leadsPerMonth || "0").replace(/\D/g, "")) || 0;
+    const leads = leadsDoTexto(leadsPerMonth) ?? 0;
     if (!leads || !budget) return null;
 
     const salesPerMonth   = leads * conv;
@@ -1433,10 +1434,10 @@ export default function CampaignResult() {
     return {
       ticketEstimado: ticket,
       valorPorLead:   Math.round(valorPorLead),
-      roiPotencial:   roiMultiplier >= 1 ? `${roiMultiplier.toFixed(1)}x` : `${Math.round(roiMultiplier * 100)}%`,
+      roiPotencial:   roiEmTexto(roiMultiplier) ?? "Sem estimativa",
       insight: isImoveis
-        ? `Ticket médio estimado R$ ${ticket.toLocaleString("pt-BR")}. Com ${leads} leads/mês e taxa de conversão ${conv * 100}%, cada lead pode valer até R$ ${Math.round(valorPorLead).toLocaleString("pt-BR")} em comissão.`
-        : `Com ${leads} leads/mês e conversão de ${conv * 100}%, retorno potencial de R$ ${Math.round(revenuePerMonth).toLocaleString("pt-BR")}/mês sobre budget de R$ ${budget?.toLocaleString("pt-BR")}.`,
+        ? `Ticket médio estimado R$ ${ticket.toLocaleString("pt-BR")}. Com ${formatarInteiro(leads)} leads/mês e taxa de conversão ${conv * 100}%, cada lead pode valer até R$ ${Math.round(valorPorLead).toLocaleString("pt-BR")} em comissão.`
+        : `Com ${formatarInteiro(leads)} leads/mês e conversão de ${conv * 100}%, retorno potencial de R$ ${Math.round(revenuePerMonth).toLocaleString("pt-BR")}/mês sobre budget de R$ ${budget?.toLocaleString("pt-BR")}.`,
     };
   }
 
