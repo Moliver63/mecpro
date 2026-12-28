@@ -2566,3 +2566,6 @@ tbody tr:last-child td { border-bottom: none; }
 }
 .avatar-animado-video { opacity: 0; transition: opacity 0.2s ease; }
 .avatar-animado-video[data-pronto="true"] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .avatar-animado-video { display: none; }
+}

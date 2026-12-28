@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AVATAR_PADRAO, ROTULO_DO_ESTADO, type AvatarConfig, type EstadoDoAvatar } from "@/lib/avatarConfig";
 import { fonteDoVideo, fonteParaPrecarregar } from "@/lib/avatarEstado";
+import { useReduzirMovimento } from "@/hooks/useReduzirMovimento";
 
 export interface AvatarAnimadoProps {
   estado: EstadoDoAvatar;
@@ -9,16 +10,21 @@ export interface AvatarAnimadoProps {
   /** Diâmetro do círculo em px. */
   tamanho?: number;
   className?: string;
+  /** Força o modo sem movimento (teste). Sem isso, segue a preferência "reduzir movimento" do sistema. */
+  reduzirMovimento?: boolean;
 }
 
 /**
  * Avatar em círculo com fundo próprio. A imagem parada fica sempre por baixo: é o que se vê enquanto o vídeo carrega.
  * Cada estado toca um MP4 curto, mudo, em loop. Só o vídeo do PRÓXIMO estado provável é pré-carregado.
  */
-export function AvatarAnimado({ estado, config = AVATAR_PADRAO, tamanho = 44, className }: AvatarAnimadoProps) {
+export function AvatarAnimado({ estado, config = AVATAR_PADRAO, tamanho = 44, className, reduzirMovimento }: AvatarAnimadoProps) {
   const [tocando, setTocando] = useState<string | null>(null);
-  const src = fonteDoVideo(config.videos, estado);
-  const proximo = fonteParaPrecarregar(config.videos, estado);
+  const reduzirDoSistema = useReduzirMovimento();
+  // "Reduzir movimento": só a imagem parada. Nenhum vídeo é criado, tocado nem baixado.
+  const semMovimento = reduzirMovimento ?? reduzirDoSistema;
+  const src = semMovimento ? null : fonteDoVideo(config.videos, estado);
+  const proximo = semMovimento ? null : fonteParaPrecarregar(config.videos, estado);
 
   return (
     <div
@@ -26,6 +32,7 @@ export function AvatarAnimado({ estado, config = AVATAR_PADRAO, tamanho = 44, cl
       aria-label={`${config.nome}, ${ROTULO_DO_ESTADO[estado]}`}
       data-avatar={config.id}
       data-estado={estado}
+      data-sem-movimento={semMovimento}
       className={`avatar-animado${className ? ` ${className}` : ""}`}
       style={{ width: tamanho, height: tamanho, background: config.fundo }}
     >

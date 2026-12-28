@@ -128,3 +128,27 @@ test("fiacao: o chat de criacao usa o avatar com o estado do hook; o hook consul
   assert.match(hook, /por\("acenando"/);
   assert.match(hook, /duracaoDaFala\(r\.texto\)/);
 });
+
+test("reduzir movimento: so a imagem, sem nenhum elemento de video (nem o de pre-carga)", () => {
+  for (const e of ESTADOS_DO_AVATAR) {
+    const html = renderToStaticMarkup(createElement(AvatarAnimado, { estado: e, reduzirMovimento: true }));
+    assert.doesNotMatch(html, /<video/, e);
+    assert.match(html, /<img class="avatar-animado-imagem" src="\/avatar\/jp\/jp\.jpg"/);
+    assert.match(html, /data-sem-movimento="true"/);
+    assert.match(html, new RegExp(`aria-label="JP, ${e}"`)); // continua acessivel e informa o estado
+  }
+});
+
+test("sem a preferencia, o video volta (o padrao nao e sem movimento)", () => {
+  const html = renderToStaticMarkup(createElement(AvatarAnimado, { estado: "pensando", reduzirMovimento: false }));
+  assert.match(html, /<video/);
+  assert.match(html, /data-sem-movimento="false"/);
+});
+
+test("fiacao: o hook segue a media query do sistema e o CSS tambem esconde o video", () => {
+  const hook = readFileSync("client/src/hooks/useReduzirMovimento.ts", "utf8");
+  assert.match(hook, /\(prefers-reduced-motion: reduce\)/);
+  assert.match(hook, /addEventListener\?\.\("change"/);
+  assert.match(readFileSync("client/src/index.css", "utf8"), /@media \(prefers-reduced-motion: reduce\) \{\s*\.avatar-animado-video \{ display: none; \}/);
+  assert.match(readFileSync("client/src/components/AvatarAnimado.tsx", "utf8"), /reduzirMovimento \?\? reduzirDoSistema/);
+});
